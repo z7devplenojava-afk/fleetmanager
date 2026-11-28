@@ -42,4 +42,12 @@ class EmailCryptoConverterTest {
         assertNull(converter.convertToDatabaseColumn(null));
         assertNull(converter.convertToEntityAttribute(null));
     }
+
+    @Test
+    void decrypt_WhenInvalidBase64OrPlaintext_ShouldReturnRawValueAsFallback() {
+        // Simula senha legada salva em texto puro com caracteres especiais (como '@', '(' etc.)
+        String legacyPlaintext = "senha123@vss(oficina)";
+        String result = assertDoesNotThrow(() -> converter.convertToEntityAttribute(legacyPlaintext));
+        assertEquals(legacyPlaintext, result);
+    }
 }

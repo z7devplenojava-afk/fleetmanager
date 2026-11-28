@@ -47,6 +47,8 @@ public class EmailSyncWorker {
             if (!accounts.isEmpty()) {
                 log.info("EmailSyncWorker: {} conta(s) processada(s)", accounts.size());
             }
+        } catch (Exception e) {
+            log.error("Erro inesperado no ciclo do EmailSyncWorker: {}", e.getMessage(), e);
         } finally {
             running.set(false);
         }
