@@ -1097,7 +1097,18 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 const isResumido = targetTemplate === 'MODELO_2' || targetTemplate === 'MODELO_RESUMIDO' || targetTemplate === 'RESUMIDO';
                 const masterItems = await fleetWorkOrderService.getChecklistMasterItems(filterType, currentVeh?.model, targetTemplate);
                 let itemsToUse: { id?: string; descricao: string; categoria: string }[] = [];
-                if (masterItems && masterItems.length > 0) {
+                if (formData.maintenanceType === MaintenanceType.LIMPEZA) {
+                    itemsToUse = [
+                        { descricao: 'Capas de Banco', categoria: 'HIGIENIZAÇÃO INTERNA' },
+                        { descricao: 'Limpeza do Banheiro (quando houver)', categoria: 'HIGIENIZAÇÃO INTERNA' },
+                        { descricao: 'Itens da Geladeira', categoria: 'HIGIENIZAÇÃO INTERNA' },
+                        { descricao: 'Limpeza Interna Geral', categoria: 'HIGIENIZAÇÃO INTERNA' },
+                        { descricao: 'Lavagem de Carroceria', categoria: 'LAVAGEM EXTERNA' },
+                        { descricao: 'Pretinho nos Pneus', categoria: 'LAVAGEM EXTERNA' },
+                        { descricao: 'Limpeza de Rodas', categoria: 'LAVAGEM EXTERNA' },
+                        { descricao: 'Descarte Sanitário e Reabastecimento Químico', categoria: 'HIGIENIZAÇÃO INTERNA' },
+                    ];
+                } else if (masterItems && masterItems.length > 0) {
                     itemsToUse = masterItems;
                 } else if (isResumido) {
                     itemsToUse = DEFAULT_RESUMIDO_CHECKLIST;

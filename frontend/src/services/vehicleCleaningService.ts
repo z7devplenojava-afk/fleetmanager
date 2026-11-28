@@ -160,18 +160,18 @@ export const STANDARD_TIME_MINUTES: Record<CleaningType, number> = {
 export const INSPECTION_MARGIN_MINUTES = 5;
 export const DELAY_ALERT_WINDOW_MINUTES = 20;
 
-const DEFAULT_CHECKLIST_ITEMS: ChecklistItem[] = [
-  { key: 'capas-banco', title: 'Capas de Banco', category: 'INTERNAL', checked: false, photoUrl: null },
-  { key: 'banheiro', title: 'Limpeza do Banheiro (quando houver)', category: 'INTERNAL', checked: false, photoUrl: null },
-  { key: 'geladeira', title: 'Itens da Geladeira', category: 'INTERNAL', checked: false, photoUrl: null },
-  { key: 'limpeza-interna', title: 'Limpeza Interna Geral', category: 'INTERNAL', checked: false, photoUrl: null },
-  { key: 'lavagem-carroceria', title: 'Lavagem de Carroceria', category: 'EXTERNAL', checked: false, photoUrl: null },
-  { key: 'pretinho-pneus', title: 'Pretinho nos Pneus', category: 'EXTERNAL', checked: false, photoUrl: null },
-  { key: 'limpeza-rodas', title: 'Limpeza de Rodas', category: 'EXTERNAL', checked: false, photoUrl: null },
-  { key: 'descarte-sanitario', title: 'Descarte Sanitário e Reabastecimento Químico', category: 'INTERNAL', checked: false, photoUrl: null },
+export const DEFAULT_CHECKLIST_ITEMS: ChecklistItem[] = [
+  { key: 'capas-banco', title: 'Capas de Banco', category: 'INTERNAL', checked: true, photoUrl: null },
+  { key: 'banheiro', title: 'Limpeza do Banheiro (quando houver)', category: 'INTERNAL', checked: true, photoUrl: null },
+  { key: 'geladeira', title: 'Itens da Geladeira', category: 'INTERNAL', checked: true, photoUrl: null },
+  { key: 'limpeza-interna', title: 'Limpeza Interna Geral', category: 'INTERNAL', checked: true, photoUrl: null },
+  { key: 'lavagem-carroceria', title: 'Lavagem de Carroceria', category: 'EXTERNAL', checked: true, photoUrl: null },
+  { key: 'pretinho-pneus', title: 'Pretinho nos Pneus', category: 'EXTERNAL', checked: true, photoUrl: null },
+  { key: 'limpeza-rodas', title: 'Limpeza de Rodas', category: 'EXTERNAL', checked: true, photoUrl: null },
+  { key: 'descarte-sanitario', title: 'Descarte Sanitário e Reabastecimento Químico', category: 'INTERNAL', checked: true, photoUrl: null },
 ];
 
-const DEFAULT_QUALITY_CHECKLIST: QualityChecklistItem[] = [
+export const DEFAULT_QUALITY_CHECKLIST: QualityChecklistItem[] = [
   { key: 'wc', title: 'Sanitário limpo e cheiroso', checked: false },
   { key: 'bancos', title: 'Bancos/estofados limpos', checked: false },
   { key: 'vidros', title: 'Vidros limpos (internos e externos)', checked: false },
@@ -194,6 +194,35 @@ export const DEFAULT_SUPPLIES: CleaningSupplyItem[] = [
   { id: 'desengraxante', name: 'Desengraxante de Rodas e Chassi', quantity: 250, unit: 'ml' },
   { id: 'cera', name: 'Cera Líquida Protetora', quantity: 100, unit: 'ml' },
 ];
+
+export function getDefaultChecklistForType(type: CleaningType): ChecklistItem[] {
+  return DEFAULT_CHECKLIST_ITEMS.map(item => {
+    let shouldCheck = false;
+    if (type === 'COMPLETE') {
+      shouldCheck = true;
+    } else if (type === 'INTERNAL' && item.category === 'INTERNAL') {
+      shouldCheck = true;
+    } else if (type === 'EXTERNAL' && item.category === 'EXTERNAL') {
+      shouldCheck = true;
+    } else if (type === 'SANITARY' && (item.key === 'descarte-sanitario' || item.key === 'banheiro')) {
+      shouldCheck = true;
+    }
+    return { ...item, checked: shouldCheck };
+  });
+}
+
+export function getDefaultSuppliesForType(type: CleaningType): CleaningSupplyItem[] {
+  if (type === 'EXTERNAL') {
+    return DEFAULT_SUPPLIES.filter(s => ['shampoo', 'pretinho', 'desengraxante', 'cera'].includes(s.id)).map(s => ({ ...s }));
+  }
+  if (type === 'INTERNAL') {
+    return DEFAULT_SUPPLIES.filter(s => ['desinfetante', 'aromatizante'].includes(s.id)).map(s => ({ ...s }));
+  }
+  if (type === 'SANITARY') {
+    return DEFAULT_SUPPLIES.filter(s => ['desinfetante', 'aromatizante'].includes(s.id)).map(s => ({ ...s }));
+  }
+  return DEFAULT_SUPPLIES.map(s => ({ ...s }));
+}
 
 export function parseChecklist(data?: string): ChecklistItem[] {
   if (!data) return DEFAULT_CHECKLIST_ITEMS.map(i => ({ ...i }));

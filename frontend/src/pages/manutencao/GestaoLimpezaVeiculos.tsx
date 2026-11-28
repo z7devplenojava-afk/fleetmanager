@@ -51,6 +51,11 @@ import {
   FileText,
   X,
   SlidersHorizontal,
+  CheckSquare,
+  Square,
+  Package,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   Dialog,
@@ -67,6 +72,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Combobox } from '@/components/ui/combobox';
+import { VehicleCombobox } from '@/components/ui/vehicle-combobox';
 import fleetService from '@/services/fleetService';
 import driverService, { Driver } from '@/services/driverService';
 import {
@@ -81,7 +87,10 @@ import {
   RequesterSector,
   Priority,
   CleaningSupplyItem,
+  DEFAULT_CHECKLIST_ITEMS,
   DEFAULT_SUPPLIES,
+  getDefaultChecklistForType,
+  getDefaultSuppliesForType,
   parseChecklist,
   stringifyChecklist,
   parseQualityChecklist,
@@ -164,6 +173,13 @@ const GestaoLimpezaVeiculos: React.FC = () => {
   const [newObservations, setNewObservations] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Itens de checklist e insumos selecionados para a nova solicitação
+  const [newChecklistItems, setNewChecklistItems] = useState<ChecklistItem[]>(() => getDefaultChecklistForType('COMPLETE'));
+  const [newSupplies, setNewSupplies] = useState<CleaningSupplyItem[]>(() => getDefaultSuppliesForType('COMPLETE'));
+  const [showSuppliesSection, setShowSuppliesSection] = useState(false);
+  const [newCustomItemText, setNewCustomItemText] = useState('');
+  const [newCustomItemCategory, setNewCustomItemCategory] = useState<'INTERNAL' | 'EXTERNAL'>('INTERNAL');
+
   // Car Washes Terceirizados & Evidências
   const [carWashes, setCarWashes] = useState<CarWash[]>([]);
   const [showCarWashModal, setShowCarWashModal] = useState(false);
@@ -217,7 +233,7 @@ const GestaoLimpezaVeiculos: React.FC = () => {
     setOptionsError('');
 
     const [vehiclesResult, driversResult, workPostsResult, garagesResult, carWashesResult] = await Promise.allSettled([
-      fleetService.getVehicles(true, true),
+      fleetService.getVehicles(false, false).catch(() => []),
       driverService.getDrivers(),
       workPostService.getAllWorkPosts(true),
       garageService.list(),
@@ -373,6 +389,7 @@ const GestaoLimpezaVeiculos: React.FC = () => {
         workPostId: newWorkPostId || undefined,
         driverPhone: newDriverPhone.trim() || undefined,
         cleaningType: newCleaningType,
+        checklistData: stringifyChecklistWithSupplies(newChecklistItems, newSupplies),
         requesterSector: newSector,
         priority: newPriority,
         releaseDeadline: newDeadline ? new Date(newDeadline).toISOString() : undefined,
@@ -389,6 +406,8 @@ const GestaoLimpezaVeiculos: React.FC = () => {
       setNewWorkPostId('');
       setNewDriverPhone('');
       setNewCleaningType('COMPLETE');
+      setNewChecklistItems(getDefaultChecklistForType('COMPLETE'));
+      setNewSupplies(getDefaultSuppliesForType('COMPLETE'));
       setNewDeadline('');
       setNewReleaseSpot('');
       setNewObservations('');
@@ -1152,7 +1171,7 @@ const GestaoLimpezaVeiculos: React.FC = () => {
                   <span className="tracking-tight font-bold">Nova Solicitação</span>
                 </Button>
               </DialogTrigger>
-              <DialogContent className="bg-seguranca-graphite border-gray-700 text-white max-h-[90vh] overflow-y-auto">
+              <DialogContent className="bg-seguranca-graphite border-gray-700 text-white max-h-[90vh] overflow-y-auto sm:max-w-2xl">
                   <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                       <Sparkles size={18} className="text-seguranca-yellow" /> Nova Solicitação de Limpeza
@@ -1160,14 +1179,26 @@ const GestaoLimpezaVeiculos: React.FC = () => {
                   </DialogHeader>
                   <div className="space-y-4 py-4">
                     <div>
-                      <label className="text-sm text-gray-400 mb-1 block">Veículo (prefixo/placa) *</label>
-                      <Combobox
+                      <label className="text-sm font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+                        <span>Veículo (prefixo / placa) *</span>
+                        <span className="text-xs text-amber-400 font-normal">Selecione para vincular</span>
+                      </label>
+                      <VehicleCombobox
                         value={newVehicleId}
-                        onChange={(val) => setNewVehicleId(val)}
-                        options={vehicleComboboxOptions}
-                        placeholder={isLoadingOptions ? 'Carregando veículos...' : 'Selecione o veículo...'}
-                        searchPlaceholder="Digite placa ou prefixo..."
-                        emptyPlaceholder={isLoadingOptions ? 'Carregando veículos...' : 'Nenhum veículo encontrado.'}
+                        onChange={(val, selectedVehicle) => {
+                          setNewVehicleId(val);
+                          if (selectedVehicle) {
+                            const assigned = selectedVehicle.assignedDriverId || selectedVehicle.assignedDriver;
+                            if (assigned) {
+                              setNewDriverId(String(assigned));
+                              const foundDriver = drivers.find(d => String(d.id) === String(assigned));
+                              if (foundDriver?.phone) {
+                                setNewDriverPhone(foundDriver.phone);
+                              }
+                            }
+                          }
+                        }}
+                        className="w-full"
                       />
                     </div>
                     <div>
@@ -1315,12 +1346,14 @@ const GestaoLimpezaVeiculos: React.FC = () => {
                     )}
 
                     <div>
-                      <label className="text-sm text-gray-400 mb-1 block">Tipo de Serviço *</label>
+                      <label className="text-sm text-gray-400 mb-1 block font-semibold">Tipo de Serviço *</label>
                       <Select
                         value={newCleaningType}
                         onValueChange={(v) => {
                           const type = v as CleaningType;
                           setNewCleaningType(type);
+                          setNewChecklistItems(getDefaultChecklistForType(type));
+                          setNewSupplies(getDefaultSuppliesForType(type));
                           if (newExecutionLocation === 'EXTERNAL' && newCarWashId) {
                             handleCarWashSelect(newCarWashId, type);
                           }
@@ -1336,6 +1369,173 @@ const GestaoLimpezaVeiculos: React.FC = () => {
                           <SelectItem value="COMPLETE">Higienização Completa (Interna + Externa)</SelectItem>
                         </SelectContent>
                       </Select>
+                    </div>
+
+                    {/* SEÇÃO DE ITENS DE HIGIENIZAÇÃO / CHECKLIST */}
+                    <div className="space-y-3 p-3.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2">
+                          <ClipboardCheck size={16} className="text-amber-400" />
+                          <span className="text-xs font-bold uppercase tracking-wide text-slate-200">
+                            Itens de Higienização a Executar
+                          </span>
+                          <Badge className="text-[10px] bg-amber-500/15 text-amber-300 border-amber-500/30 px-1.5 py-0">
+                            {newChecklistItems.filter(i => i.checked).length} de {newChecklistItems.length} selecionados
+                          </Badge>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setNewChecklistItems(prev => prev.map(item => ({ ...item, checked: true })))}
+                            className="text-[11px] text-amber-400 hover:text-amber-300 hover:underline font-semibold"
+                          >
+                            Marcar Todos
+                          </button>
+                          <span className="text-slate-600">|</span>
+                          <button
+                            type="button"
+                            onClick={() => setNewChecklistItems(prev => prev.map(item => ({ ...item, checked: false })))}
+                            className="text-[11px] text-slate-400 hover:text-slate-300 hover:underline font-semibold"
+                          >
+                            Desmarcar
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {newChecklistItems.map((item, idx) => (
+                          <div
+                            key={item.key || idx}
+                            onClick={() => {
+                              setNewChecklistItems(prev => prev.map((it, i) => i === idx ? { ...it, checked: !it.checked } : it));
+                            }}
+                            className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer select-none transition-all ${
+                              item.checked
+                                ? 'bg-amber-500/10 border-amber-500/40 text-white shadow-sm'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                              {item.checked ? (
+                                <CheckSquare size={16} className="text-amber-400 shrink-0" />
+                              ) : (
+                                <Square size={16} className="text-slate-600 shrink-0" />
+                              )}
+                              <span className={`truncate font-medium ${item.checked ? 'text-slate-100 font-semibold' : 'text-slate-400'}`}>
+                                {item.title}
+                              </span>
+                            </div>
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider shrink-0 ${
+                              item.category === 'INTERNAL'
+                                ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20'
+                                : 'bg-sky-500/15 text-sky-400 border border-sky-500/20'
+                            }`}>
+                              {item.category === 'INTERNAL' ? 'Interna' : 'Externa'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Adicionar item extra opcional */}
+                      <div className="pt-2 border-t border-slate-800/80 flex items-center gap-2">
+                        <Input
+                          placeholder="Adicionar outro item de higienização..."
+                          value={newCustomItemText}
+                          onChange={e => setNewCustomItemText(e.target.value)}
+                          className="h-8 text-xs bg-slate-950 border-slate-800 text-white"
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (newCustomItemText.trim()) {
+                                setNewChecklistItems(prev => [
+                                  ...prev,
+                                  {
+                                    key: `custom-${Date.now()}`,
+                                    title: newCustomItemText.trim(),
+                                    category: newCustomItemCategory,
+                                    checked: true,
+                                    photoUrl: null,
+                                  }
+                                ]);
+                                setNewCustomItemText('');
+                              }
+                            }
+                          }}
+                        />
+                        <Select value={newCustomItemCategory} onValueChange={(v: 'INTERNAL' | 'EXTERNAL') => setNewCustomItemCategory(v)}>
+                          <SelectTrigger className="h-8 w-28 text-xs bg-slate-950 border-slate-800 text-white">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="bg-slate-900 border-slate-700 text-white">
+                            <SelectItem value="INTERNAL">Interna</SelectItem>
+                            <SelectItem value="EXTERNAL">Externa</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (newCustomItemText.trim()) {
+                              setNewChecklistItems(prev => [
+                                ...prev,
+                                {
+                                  key: `custom-${Date.now()}`,
+                                  title: newCustomItemText.trim(),
+                                  category: newCustomItemCategory,
+                                  checked: true,
+                                  photoUrl: null,
+                                }
+                              ]);
+                              setNewCustomItemText('');
+                            }
+                          }}
+                          className="h-8 px-2.5 text-xs border-slate-700 hover:bg-slate-800 text-amber-400"
+                        >
+                          <Plus size={14} />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* SEÇÃO DE PRODUTOS QUÍMICOS / INSUMOS APLICADOS */}
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setShowSuppliesSection(!showSuppliesSection)}
+                        className="w-full flex items-center justify-between p-3 text-xs font-semibold text-slate-300 hover:bg-slate-800/40 transition-colors"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Package size={15} className="text-amber-400" />
+                          <span>Produtos Químicos / Insumos Aplicados ({newSupplies.length})</span>
+                        </div>
+                        {showSuppliesSection ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </button>
+                      {showSuppliesSection && (
+                        <div className="p-3 border-t border-slate-800 space-y-2">
+                          <p className="text-[11px] text-slate-400">
+                            Insumos químicos registrados na Ordem de Serviço impressa (ajuste quantidades em ml):
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {newSupplies.map((supply, sIdx) => (
+                              <div key={supply.id || sIdx} className="flex items-center justify-between p-2 rounded-lg bg-slate-950 border border-slate-800 text-xs">
+                                <span className="truncate pr-2 font-medium text-slate-200">{supply.name}</span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <Input
+                                    type="number"
+                                    value={supply.quantity}
+                                    onChange={e => {
+                                      const val = parseFloat(e.target.value) || 0;
+                                      setNewSupplies(prev => prev.map((s, idx) => idx === sIdx ? { ...s, quantity: val } : s));
+                                    }}
+                                    className="w-16 h-7 text-xs bg-slate-900 border-slate-700 text-right text-white px-1.5"
+                                  />
+                                  <span className="text-[10px] text-slate-400 font-mono">{supply.unit}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <div>
                       <label className="text-sm text-gray-400 mb-1 block">Horário Limite de Liberação (saída/escala)</label>
@@ -2082,7 +2282,7 @@ const GestaoLimpezaVeiculos: React.FC = () => {
             setCleaningOrderForOsModal(null);
           }}
           order={cleaningOrderForOsModal}
-          supplies={supplies}
+          supplies={cleaningOrderForOsModal?.checklistData ? parseSupplies(cleaningOrderForOsModal.checklistData) : supplies}
         />
 
         {/* Modal de Gestão de Lava-Jatos */}
