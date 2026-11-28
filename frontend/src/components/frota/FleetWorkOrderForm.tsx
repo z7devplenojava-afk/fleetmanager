@@ -2127,13 +2127,18 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 queryClient.invalidateQueries({ queryKey: ['fleet-component-controls'] });
                 queryClient.invalidateQueries({ queryKey: ['system-alerts-center'] });
 
-                // Gera e carrega o Blob do PDF para visualização imediata
-                const blob = await generateFleetWorkOrderPDFBlob(savedOrder, {
+                // Gera e carrega o Blob do PDF para visualização imediata respeitando estritamente o modelo escolhido
+                const targetModel = formData.preventiveModel || savedOrder.preventiveModel || 'MODELO_2';
+                const orderForPreview: FleetWorkOrder = {
+                    ...savedOrder,
+                    preventiveModel: targetModel
+                };
+                const blob = await generateFleetWorkOrderPDFBlob(orderForPreview, {
                     blank: blankChecklist,
-                    templateModel: savedOrder.preventiveModel || formData.preventiveModel
+                    templateModel: targetModel
                 });
                 setPdfPreviewBlob(blob);
-                setPdfPreviewOrder(savedOrder);
+                setPdfPreviewOrder(orderForPreview);
                 setIsPdfModalOpen(true);
                 toast({
                     title: blankChecklist ? 'OS em Branco Gerada!' : 'OS Gerada com Sucesso!',

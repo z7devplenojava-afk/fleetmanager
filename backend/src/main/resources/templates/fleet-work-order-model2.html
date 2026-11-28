@@ -227,38 +227,82 @@
     }
 
     .col-item {
-      width: 26px;
+      width: 24px;
       text-align: center;
       font-weight: bold;
       color: #111827;
-      font-size: 11px;
+      font-size: 10px;
     }
 
     .col-desc-cell {
-      width: 42%;
+      width: 38%;
       color: #111827;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 500;
     }
 
     .col-sit {
-      width: 32%;
+      width: 38%;
       text-align: center;
-      font-size: 10.5px;
+      font-size: 8px;
+      white-space: nowrap;
+      padding: 2px 2px !important;
     }
 
     .col-obs {
-      width: 22%;
+      width: 20%;
       color: #374151;
-      font-size: 10.5px;
+      font-size: 9.5px;
     }
 
-    .sit-marked {
+    .sit-box {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      line-height: 9px;
+      border: 1px solid #4b5563;
+      background-color: #ffffff;
+      text-align: center;
+      font-size: 8px;
+      font-weight: bold;
+      vertical-align: middle;
+      margin-right: 2px;
+      border-radius: 1.5px;
+    }
+
+    .sit-box.checked {
+      border: 1.2px solid #166534;
+      background-color: #dcfce7;
+      color: #166534;
+    }
+
+    .sit-box.fail {
+      border: 1.2px solid #991b1b;
+      background-color: #fee2e2;
+      color: #991b1b;
+    }
+
+    .sit-box.na {
+      border: 1.2px solid #4b5563;
+      background-color: #f3f4f6;
+      color: #374151;
+    }
+
+    .sit-opt {
+      display: inline-block;
+      margin: 0 2px;
+      white-space: nowrap;
+      font-size: 8px;
+      vertical-align: middle;
+      color: #374151;
+    }
+
+    .sit-opt.active {
       font-weight: bold;
       color: #111827;
     }
 
-    .sit-fail {
+    .sit-opt.active-fail {
       font-weight: bold;
       color: #991b1b;
     }
@@ -529,15 +573,29 @@
             <td class="col-item" th:text="${cItem['itemCode']}">1</td>
             <td class="col-desc-cell" th:text="${cItem['itemLabel']}">Item</td>
             <td class="col-sit">
-              <span th:if="${blankChecklist or cItem['situacao'] == 'BLANK' or cItem['situacao'] == null}">( &nbsp;&nbsp; ) Verificado &nbsp;/&nbsp; ( &nbsp;&nbsp; ) N-A &nbsp;/&nbsp; ( &nbsp;&nbsp; ) Não Conforme</span>
+              <!-- Modo Em Branco (Manual) -->
+              <span th:if="${blankChecklist or cItem['situacao'] == 'BLANK' or cItem['situacao'] == null}">
+                <span class="sit-opt"><span class="sit-box"></span>Verificado</span>
+                <span class="sit-opt"><span class="sit-box"></span>N-A</span>
+                <span class="sit-opt"><span class="sit-box"></span>Não Conforme</span>
+              </span>
+              <!-- Modo Preenchido - OK -->
               <span th:if="${!blankChecklist and cItem['situacao'] == 'OK'}">
-                <span class="sit-marked">( X ) Verificado</span> &nbsp;/&nbsp; ( &nbsp;&nbsp; ) N-A &nbsp;/&nbsp; ( &nbsp;&nbsp; ) Não Conforme
+                <span class="sit-opt active"><span class="sit-box checked">X</span>Verificado</span>
+                <span class="sit-opt"><span class="sit-box"></span>N-A</span>
+                <span class="sit-opt"><span class="sit-box"></span>Não Conforme</span>
               </span>
+              <!-- Modo Preenchido - Não Aplica -->
               <span th:if="${!blankChecklist and cItem['situacao'] == 'NAO_APLICA'}">
-                ( &nbsp;&nbsp; ) Verificado &nbsp;/&nbsp; <span class="sit-marked">( X ) N-A</span> &nbsp;/&nbsp; ( &nbsp;&nbsp; ) Não Conforme
+                <span class="sit-opt"><span class="sit-box"></span>Verificado</span>
+                <span class="sit-opt active"><span class="sit-box na">-</span>N-A</span>
+                <span class="sit-opt"><span class="sit-box"></span>Não Conforme</span>
               </span>
+              <!-- Modo Preenchido - Não Conforme / Trocar -->
               <span th:if="${!blankChecklist and (cItem['situacao'] == 'NAO_OK' or cItem['situacao'] == 'TROCAR')}">
-                ( &nbsp;&nbsp; ) Verificado &nbsp;/&nbsp; ( &nbsp;&nbsp; ) N-A &nbsp;/&nbsp; <span class="sit-fail">( X ) Não Conforme</span>
+                <span class="sit-opt"><span class="sit-box"></span>Verificado</span>
+                <span class="sit-opt"><span class="sit-box"></span>N-A</span>
+                <span class="sit-opt active-fail"><span class="sit-box fail">X</span>Não Conforme</span>
               </span>
             </td>
             <td class="col-obs">

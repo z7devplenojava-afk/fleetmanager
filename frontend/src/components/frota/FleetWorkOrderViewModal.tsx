@@ -57,7 +57,7 @@ export const FleetWorkOrderViewModal: React.FC<FleetWorkOrderViewModalProps> = (
             setIsBlankMode(initialBlankMode);
             setSelectedTemplateModel(resolvedModel);
 
-            const cacheKey = `v4_${order?.id || 'temp'}_${initialBlankMode}_${resolvedModel}`;
+            const cacheKey = `v5_${order?.id || 'temp'}_${initialBlankMode}_${resolvedModel}`;
             if (initialBlob) {
                 blobCacheRef.current.set(cacheKey, initialBlob);
                 setPdfBlob(initialBlob);
@@ -100,7 +100,7 @@ export const FleetWorkOrderViewModal: React.FC<FleetWorkOrderViewModalProps> = (
         return () => {
             isMounted = false;
         };
-    }, [isOpen, initialBlob, initialBlankMode, order?.id, toast]);
+    }, [isOpen, initialBlob, initialBlankMode, order?.id, order?.preventiveModel, toast]);
 
     // Cria e gerencia a URL do Blob
     useEffect(() => {
@@ -160,7 +160,7 @@ export const FleetWorkOrderViewModal: React.FC<FleetWorkOrderViewModalProps> = (
     const handleReload = (overrideBlank?: boolean, overrideTemplate?: string, bypassCache = false) => {
         const targetBlank = overrideBlank !== undefined ? overrideBlank : isBlankMode;
         const targetTemplate = overrideTemplate !== undefined ? overrideTemplate : selectedTemplateModel;
-        const cacheKey = `v4_${order?.id || 'temp'}_${targetBlank}_${targetTemplate}`;
+        const cacheKey = `v5_${order?.id || 'temp'}_${targetBlank}_${targetTemplate}`;
 
         if (!bypassCache) {
             const cached = blobCacheRef.current.get(cacheKey);
@@ -318,56 +318,76 @@ export const FleetWorkOrderViewModal: React.FC<FleetWorkOrderViewModalProps> = (
 
                     <div className="flex items-center gap-2 flex-wrap">
                         {order?.id && (
-                            <div className="flex items-center bg-gray-900 border border-gray-700 rounded-md p-0.5">
-                                <button
-                                    type="button"
-                                    onClick={() => handleSwitchTemplate('MODELO_2')}
-                                    disabled={isLoading}
-                                    className={`px-2 py-1 rounded text-[11px] font-bold transition-all ${selectedTemplateModel === 'MODELO_2' || selectedTemplateModel === 'MODELO_RESUMIDO'
-                                        ? 'bg-emerald-600 !text-white shadow-sm'
-                                        : 'text-gray-400 hover:text-white'
-                                        }`}
-                                    title="Check-List Verificação de Frota (Modelo Resumido — 41 itens)"
-                                >
-                                    Resumido (41)
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => handleSwitchTemplate('MODELO_VAN')}
-                                    disabled={isLoading}
-                                    className={`px-2 py-1 rounded text-[11px] font-bold transition-all ${selectedTemplateModel === 'MODELO_VAN'
-                                        ? 'bg-blue-600 !text-white shadow-sm'
-                                        : 'text-gray-400 hover:text-white'
-                                        }`}
-                                    title="Preventiva Van (Ficha Oficial VSS - 165 itens)"
-                                >
-                                    Van (165)
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => handleSwitchTemplate('MODELO_MICRO')}
-                                    disabled={isLoading}
-                                    className={`px-2 py-1 rounded text-[11px] font-bold transition-all ${selectedTemplateModel === 'MODELO_MICRO'
-                                        ? 'bg-blue-600 !text-white shadow-sm'
-                                        : 'text-gray-400 hover:text-white'
-                                        }`}
-                                    title="Preventiva Micro-ônibus (Ficha Oficial VSS - 180 itens)"
-                                >
-                                    Micro (180)
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => handleSwitchTemplate('MODELO_BUS')}
-                                    disabled={isLoading}
-                                    className={`px-2 py-1 rounded text-[11px] font-bold transition-all ${selectedTemplateModel === 'MODELO_BUS' || selectedTemplateModel === 'MODELO_1'
-                                        ? 'bg-blue-600 !text-white shadow-sm'
-                                        : 'text-gray-400 hover:text-white'
-                                        }`}
-                                    title="Preventiva Ônibus Pesado (Ficha Oficial VSS - 180 itens)"
-                                >
-                                    Ônibus (180)
-                                </button>
-                            </div>
+                            <>
+                                {(order?.preventiveModel === 'MODELO_2' || order?.preventiveModel === 'MODELO_RESUMIDO') ? (
+                                    <div className="flex items-center bg-emerald-950/80 border border-emerald-600/70 rounded-md px-2.5 py-1 text-emerald-200 text-xs font-bold shadow-sm">
+                                        <span>📋 Modelo Resumido (41 Itens)</span>
+                                    </div>
+                                ) : order?.preventiveModel === 'MODELO_VAN' ? (
+                                    <div className="flex items-center bg-blue-950/80 border border-blue-600/70 rounded-md px-2.5 py-1 text-blue-200 text-xs font-bold shadow-sm">
+                                        <span>🚐 Modelo Preventiva — Van (165 Itens)</span>
+                                    </div>
+                                ) : order?.preventiveModel === 'MODELO_MICRO' ? (
+                                    <div className="flex items-center bg-blue-950/80 border border-blue-600/70 rounded-md px-2.5 py-1 text-blue-200 text-xs font-bold shadow-sm">
+                                        <span>🚌 Modelo Preventiva — Micro-ônibus (180 Itens)</span>
+                                    </div>
+                                ) : order?.preventiveModel === 'MODELO_BUS' ? (
+                                    <div className="flex items-center bg-blue-950/80 border border-blue-600/70 rounded-md px-2.5 py-1 text-blue-200 text-xs font-bold shadow-sm">
+                                        <span>🚍 Modelo Preventiva — Ônibus Pesado (180 Itens)</span>
+                                    </div>
+                                ) : (
+                                    <div className="flex items-center bg-gray-900 border border-gray-700 rounded-md p-0.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSwitchTemplate('MODELO_2')}
+                                            disabled={isLoading}
+                                            className={`px-2 py-1 rounded text-[11px] font-bold transition-all ${selectedTemplateModel === 'MODELO_2' || selectedTemplateModel === 'MODELO_RESUMIDO'
+                                                ? 'bg-emerald-600 !text-white shadow-sm'
+                                                : 'text-gray-400 hover:text-white'
+                                                }`}
+                                            title="Check-List Verificação de Frota (Modelo Resumido — 41 itens)"
+                                        >
+                                            Resumido (41)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSwitchTemplate('MODELO_VAN')}
+                                            disabled={isLoading}
+                                            className={`px-2 py-1 rounded text-[11px] font-bold transition-all ${selectedTemplateModel === 'MODELO_VAN'
+                                                ? 'bg-blue-600 !text-white shadow-sm'
+                                                : 'text-gray-400 hover:text-white'
+                                                }`}
+                                            title="Preventiva Van (Ficha Oficial VSS - 165 itens)"
+                                        >
+                                            Van (165)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSwitchTemplate('MODELO_MICRO')}
+                                            disabled={isLoading}
+                                            className={`px-2 py-1 rounded text-[11px] font-bold transition-all ${selectedTemplateModel === 'MODELO_MICRO'
+                                                ? 'bg-blue-600 !text-white shadow-sm'
+                                                : 'text-gray-400 hover:text-white'
+                                                }`}
+                                            title="Preventiva Micro-ônibus (Ficha Oficial VSS - 180 itens)"
+                                        >
+                                            Micro (180)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSwitchTemplate('MODELO_BUS')}
+                                            disabled={isLoading}
+                                            className={`px-2 py-1 rounded text-[11px] font-bold transition-all ${selectedTemplateModel === 'MODELO_BUS' || selectedTemplateModel === 'MODELO_1'
+                                                ? 'bg-blue-600 !text-white shadow-sm'
+                                                : 'text-gray-400 hover:text-white'
+                                                }`}
+                                            title="Preventiva Ônibus Pesado (Ficha Oficial VSS - 180 itens)"
+                                        >
+                                            Ônibus (180)
+                                        </button>
+                                    </div>
+                                )}
+                            </>
                         )}
                         {order?.id && (
                             <div className="flex items-center bg-gray-900 border border-gray-700 rounded-md p-0.5 mr-1">
