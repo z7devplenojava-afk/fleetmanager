@@ -479,19 +479,27 @@ public class FileUploadController {
         if (vehicleId == null || vehicleId.contains("..") || filename == null || filename.isBlank() || filename.contains("..")) {
             return ResponseEntity.notFound().build();
         }
-        return serveSubDirPhoto("vehicles/" + vehicleId, filename);
+        // Foto ausente (registro antigo/importado de outro ambiente) não deve
+        // gerar 404 no console nem ícone quebrado na galeria do veículo.
+        return serveSubDirPhoto("vehicles/" + vehicleId, filename, true);
     }
 
     private ResponseEntity<Resource> serveSubDirPhoto(String subDir, String filename) {
+        return serveSubDirPhoto(subDir, filename, false);
+    }
+
+    private ResponseEntity<Resource> serveSubDirPhoto(String subDir, String filename,
+            boolean placeholderWhenMissing) {
         if (filename == null || filename.isBlank() || filename.contains("..")) {
-            return ResponseEntity.notFound().build();
+            return placeholderWhenMissing ? buildMissingPlaceholderResponse()
+                    : ResponseEntity.notFound().build();
         }
         return serveUploadedFile(
                 buildDiskCandidates(subDir, filename),
                 subDir,
                 filename,
                 Paths.get("uploads", subDir),
-                false);
+                placeholderWhenMissing);
     }
 
     private Path[] buildDiskCandidates(String subDir, String filename) {

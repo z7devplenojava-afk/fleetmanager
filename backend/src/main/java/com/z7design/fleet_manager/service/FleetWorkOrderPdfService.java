@@ -143,11 +143,34 @@ public class FleetWorkOrderPdfService {
             log.warn("Aviso ao inicializar coleções da OS {}: {}", workOrderId, e.getMessage());
         }
 
+        String opProfile = order.getOperationProfile() != null ? order.getOperationProfile().trim().toUpperCase() : "";
+        String vType = "";
+        if (order.getVehicle() != null) {
+            if (order.getVehicle().getVehicleType() != null)
+                vType += order.getVehicle().getVehicleType().name();
+            if (order.getVehicle().getModel() != null)
+                vType += " " + order.getVehicle().getModel();
+            if (order.getVehicle().getBrand() != null)
+                vType += " " + order.getVehicle().getBrand();
+        }
+        String vtUpper = vType.toUpperCase();
+
         String activeModel = (templateModelOverride != null && !templateModelOverride.isBlank())
                 ? templateModelOverride.trim().toUpperCase()
                 : (order.getPreventiveModel() != null && !order.getPreventiveModel().isBlank()
                         ? order.getPreventiveModel().trim().toUpperCase()
                         : "MODELO_1");
+
+        // Se activeModel for MODELO_1 (ou genérico), resolve pelo perfil operacional e características do veículo
+        if ("MODELO_1".equals(activeModel) || activeModel.isBlank()) {
+            if ("VAN".equals(opProfile) || vtUpper.contains("VAN") || vtUpper.contains("SPRINTER") || vtUpper.contains("DUCATO") || vtUpper.contains("MASTER") || vtUpper.contains("TRANSIT")) {
+                activeModel = "MODELO_VAN";
+            } else if ("MICRO".equals(opProfile) || vtUpper.contains("MINIBUS") || vtUpper.contains("MICRO") || vtUpper.contains("VOLARE") || vtUpper.contains("SENIOR") || vtUpper.contains("FLY")) {
+                activeModel = "MODELO_MICRO";
+            } else {
+                activeModel = "MODELO_BUS";
+            }
+        }
 
         boolean isResumido = "MODELO_RESUMIDO".equals(activeModel) || "MODELO_2".equals(activeModel)
                 || "RESUMIDO".equals(activeModel);
@@ -546,17 +569,31 @@ public class FleetWorkOrderPdfService {
                 vType += order.getVehicle().getVehicleType().name();
             if (order.getVehicle().getModel() != null)
                 vType += " " + order.getVehicle().getModel();
+            if (order.getVehicle().getBrand() != null)
+                vType += " " + order.getVehicle().getBrand();
         }
         String vtUpper = vType.toUpperCase();
-        boolean isVan = "MODELO_VAN".equals(activeModel) || (!"MODELO_BUS".equals(activeModel) && !"MODELO_MICRO".equals(activeModel) && (vtUpper.contains("VAN") || vtUpper.contains("SPRINTER") || vtUpper.contains("DUCATO") || vtUpper.contains("MASTER") || vtUpper.contains("TRANSIT")));
-        boolean isMicro = "MODELO_MICRO".equals(activeModel) || (!"MODELO_BUS".equals(activeModel) && !"MODELO_VAN".equals(activeModel) && (vtUpper.contains("MINIBUS") || vtUpper.contains("MICRO") || vtUpper.contains("VOLARE") || vtUpper.contains("SENIOR") || vtUpper.contains("FLY")));
-        if ("MODELO_BUS".equals(activeModel)) {
-            isVan = false;
-            isMicro = false;
+        String opProfile = order.getOperationProfile() != null ? order.getOperationProfile().trim().toUpperCase() : "";
+
+        boolean isVan = "MODELO_VAN".equals(activeModel) || ("VAN".equals(opProfile) && !"MODELO_BUS".equals(activeModel) && !"MODELO_MICRO".equals(activeModel));
+        boolean isMicro = "MODELO_MICRO".equals(activeModel) || ("MICRO".equals(opProfile) && !"MODELO_BUS".equals(activeModel) && !"MODELO_VAN".equals(activeModel));
+        if (!isVan && !isMicro && !"MODELO_BUS".equals(activeModel)) {
+            if (vtUpper.contains("VAN") || vtUpper.contains("SPRINTER") || vtUpper.contains("DUCATO") || vtUpper.contains("MASTER") || vtUpper.contains("TRANSIT")) {
+                isVan = true;
+            } else if (vtUpper.contains("MINIBUS") || vtUpper.contains("MICRO") || vtUpper.contains("VOLARE") || vtUpper.contains("SENIOR") || vtUpper.contains("FLY")) {
+                isMicro = true;
+            }
+        }
+        if ("MODELO_BUS".equals(activeModel) || "RODOVIARIO".equals(opProfile) || "URBANO".equals(opProfile)) {
+            if (!"MODELO_VAN".equals(activeModel) && !"MODELO_MICRO".equals(activeModel) && !"VAN".equals(opProfile) && !"MICRO".equals(opProfile)) {
+                isVan = false;
+                isMicro = false;
+            }
         }
 
         String revisaoNumber = isVan ? "007" : "008";
-        String modeloLabel = isVan ? "VAN" : (isMicro ? "MICRO-ÔNIBUS" : "ÔNIBUS");
+        String busType = "RODOVIARIO".equals(opProfile) || vtUpper.contains("RODOVIARIO") || vtUpper.contains("VIAGGIO") || vtUpper.contains("PARADISO") ? "ÔNIBUS (RODOVIÁRIO)" : "ÔNIBUS (URBANO)";
+        String modeloLabel = isVan ? "VAN" : (isMicro ? "MICRO-ÔNIBUS" : busType);
         data.put("revisaoNumber", revisaoNumber);
         data.put("dataElaboracao", "08/2020");
         data.put("modeloLabel", modeloLabel);
