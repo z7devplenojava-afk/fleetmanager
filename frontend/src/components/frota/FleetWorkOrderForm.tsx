@@ -154,21 +154,29 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
 
     const inferVehicleOperationProfile = (veh?: any): 'URBANO' | 'RODOVIARIO' | 'MICRO' | 'VAN' => {
         if (!veh) return 'URBANO';
-        const busType = String(veh.busType || '').toUpperCase();
-        const vType = String(veh.vehicleType || '').toUpperCase();
-        const joined = [veh.operationName, veh.projectName, veh.department, veh.model, veh.brand].filter(Boolean).join(' ').toUpperCase();
+        const busType = String(veh.busType || veh.tipoOnibus || '').toUpperCase();
+        const vType = String(veh.vehicleType || veh.tipoVeiculo || veh.type || veh.tipo || '').toUpperCase();
+        const joined = [
+            veh.plate, veh.placa,
+            veh.model, veh.modelo,
+            veh.brand, veh.marca,
+            veh.busBodyType, veh.bodyBuilder, veh.carroceria,
+            veh.chassisBrand, veh.chassisModel,
+            veh.operationName, veh.projectName, veh.department,
+            veh.category, veh.categoria,
+            veh.description, veh.descricao
+        ].filter(Boolean).join(' ').toUpperCase();
 
-        if (['VAN', 'UTILITARIO', 'SPRINTER', 'MASTER', 'DUCATO', 'TRANSIT', 'DAILY'].some(k => busType.includes(k) || vType.includes(k) || joined.includes(k))) {
+        if (['VAN', 'UTILITARIO', 'UTILITÁRIO', 'SPRINTER', 'MASTER', 'DUCATO', 'TRANSIT', 'DAILY', 'EXPERT', 'JUMPY', 'BOXER', 'FIORINO', 'KANGOO', 'DOBLO', 'DOBLÒ', 'CAR_UTILITY'].some(k => busType.includes(k) || vType.includes(k) || joined.includes(k))) {
             return 'VAN';
         }
-        if (['MICRO', 'MINIBUS', 'VOLARE', 'SENIOR', 'MICROONIBUS'].some(k => busType.includes(k) || vType.includes(k) || joined.includes(k))) {
+        if (['MICRO', 'MINIBUS', 'MICROONIBUS', 'MICRO-ONIBUS', 'MICRO-ÔNIBUS', 'VOLARE', 'SENIOR', 'FLY', 'THUNDER', 'PIPO', 'W8', 'W9', 'W9C', 'V8', 'V9', 'ATTACK'].some(k => busType.includes(k) || vType.includes(k) || joined.includes(k))) {
             return 'MICRO';
         }
-        if (['RODOVIARIO', 'LUXO_TURISMO', 'DOUBLE_DECKER', 'FRETADO', 'INTERMUNICIPAL', 'VIP'].includes(busType)
-            || ['BUS_ROAD', 'BUS_LUXURY_TOURISM', 'BUS_INTERCITY'].includes(vType)) {
+        if (['RODOVIARIO', 'RODOVIÁRIO', 'LUXO_TURISMO', 'DOUBLE_DECKER', 'FRETADO', 'FRETAMENTO', 'INTERMUNICIPAL', 'VIP', 'BUS_ROAD', 'BUS_LUXURY_TOURISM', 'BUS_INTERCITY'].some(k => busType.includes(k) || vType.includes(k) || joined.includes(k))) {
             return 'RODOVIARIO';
         }
-        if (joined.includes('RODOV') || joined.includes('TURISM') || joined.includes('VIAGEM') || joined.includes('DOUBLE') || joined.includes('FRETAM')) {
+        if (joined.includes('RODOV') || joined.includes('TURISM') || joined.includes('VIAGEM') || joined.includes('DOUBLE') || joined.includes('FRETAM') || joined.includes('PARADISO') || joined.includes('CAMPIONE') || joined.includes('INVICTUS') || joined.includes('G7') || joined.includes('G8')) {
             return 'RODOVIARIO';
         }
         return 'URBANO';
@@ -1295,7 +1303,11 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     supervisorSignature: order.supervisorSignature?.startsWith('data:image/') ? order.supervisorSignature : '',
                     releaseSignature: order.releaseSignature?.startsWith('data:image/') ? order.releaseSignature : '',
                     preventiveModel: order.preventiveModel || 'MODELO_1',
-                    operationProfile: order.operationProfile || 'URBANO',
+                    operationProfile: (order.operationProfile && order.operationProfile !== 'URBANO')
+                        ? order.operationProfile
+                        : (vehicles.find(veh => veh.id === order.vehicleId)
+                            ? inferVehicleOperationProfile(vehicles.find(veh => veh.id === order.vehicleId))
+                            : (order.operationProfile || 'URBANO')),
                 };
                 if (order.checklistItems && order.checklistItems.length > 0) {
                     setFormData(syncChecklistWithItems(loadedForm, order.checklistItems));
@@ -1353,7 +1365,9 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     waterSeparatorFilterChanged: Boolean(initialValues?.waterSeparatorFilterChanged),
                     airFilterChanged: Boolean(initialValues?.airFilterChanged),
                     preventiveModel: initialValues?.preventiveModel || 'MODELO_2',
-                    operationProfile: initialValues?.operationProfile || 'URBANO',
+                    operationProfile: initialValues?.operationProfile || (vehicles.find(veh => veh.id === (initialValues?.vehicleId || initialVehicleId))
+                        ? inferVehicleOperationProfile(vehicles.find(veh => veh.id === (initialValues?.vehicleId || initialVehicleId)))
+                        : 'URBANO'),
                     autoGenerated: Boolean(initialValues?.autoGenerated),
                     triggeredItemsSummary: initialValues?.triggeredItemsSummary || ''
                 });
@@ -1388,13 +1402,21 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
         }, [formData.vehicleId, vehicles]);
 
         useEffect(() => {
-            const ownerName = selectedVehicle?.isAggregated
+            if (!selectedVehicle) return;
+            const ownerName = selectedVehicle.isAggregated
                 ? String(selectedVehicle.aggregatedOwnerName || '').trim()
                 : '';
-            if (!ownerName) return;
-            setFormData((current) => current.aggregateInfo?.trim()
-                ? current
-                : { ...current, aggregateInfo: ownerName });
+            const inferred = inferVehicleOperationProfile(selectedVehicle);
+            setFormData((current) => {
+                const withOwner = ownerName && !current.aggregateInfo?.trim()
+                    ? { ...current, aggregateInfo: ownerName }
+                    : current;
+                // Auto-seleciona perfil operacional caso esteja vazio ou em URBANO e o veículo seja específico (VAN, MICRO, RODOVIARIO)
+                if (!withOwner.operationProfile || (withOwner.operationProfile === 'URBANO' && inferred !== 'URBANO')) {
+                    return { ...withOwner, operationProfile: inferred };
+                }
+                return withOwner;
+            });
         }, [selectedVehicle?.id, selectedVehicle?.isAggregated, selectedVehicle?.aggregatedOwnerName]);
 
         // Seleção de veículo centralizada com auto-preenchimento
@@ -1406,10 +1428,12 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             const vehGarage = selectedVeh?.garageId
                 ? garagesForOS.find((g: Garage) => g.id === selectedVeh.garageId)
                 : undefined;
-            const vType = (selectedVeh?.vehicleType || '').toUpperCase();
-            const modelStr = ((selectedVeh?.model || '') + ' ' + (selectedVeh?.brand || '')).toUpperCase();
-            const isVanVeh = vType === 'VAN' || modelStr.includes('VAN') || modelStr.includes('SPRINTER') || modelStr.includes('DUCATO') || modelStr.includes('TRANSIT') || modelStr.includes('MASTER');
-            const isMicroVeh = vType.includes('MINI') || modelStr.includes('MICRO') || modelStr.includes('VOLARE') || modelStr.includes('SENIOR') || modelStr.includes('FLY');
+            const inferredProfile = inferVehicleOperationProfile(selectedVeh);
+
+            const vType = (selectedVeh?.vehicleType || (selectedVeh as any)?.tipoVeiculo || '').toUpperCase();
+            const modelStr = ((selectedVeh?.model || (selectedVeh as any)?.modelo || '') + ' ' + (selectedVeh?.brand || (selectedVeh as any)?.marca || '')).toUpperCase();
+            const isVanVeh = inferredProfile === 'VAN' || vType === 'VAN' || modelStr.includes('VAN') || modelStr.includes('SPRINTER') || modelStr.includes('DUCATO') || modelStr.includes('TRANSIT') || modelStr.includes('MASTER');
+            const isMicroVeh = inferredProfile === 'MICRO' || vType.includes('MINI') || modelStr.includes('MICRO') || modelStr.includes('VOLARE') || modelStr.includes('SENIOR') || modelStr.includes('FLY');
             let detectedModel = 'MODELO_BUS';
             if (isVanVeh) detectedModel = 'MODELO_VAN';
             else if (isMicroVeh) detectedModel = 'MODELO_MICRO';
@@ -1439,7 +1463,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                         : p.odometerIn,
                     driverName: (p.driverName && p.driverName.trim()) ? p.driverName : (selectedVeh?.assignedDriver || ''),
                     aggregateInfo: selectedAggregateOwner || (shouldClearPreviousVehicleOwner ? '' : p.aggregateInfo),
-                    operationProfile: inferVehicleOperationProfile(selectedVeh),
+                    operationProfile: inferredProfile,
                     preventiveModel: nextPreventiveModel
                 };
             });

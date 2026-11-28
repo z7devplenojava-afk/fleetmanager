@@ -171,20 +171,29 @@ public class PreventiveModel2Service {
         String vType = vehicle.getVehicleType() != null ? vehicle.getVehicleType().name().toUpperCase() : "";
         String busType = vehicle.getBusType() != null ? vehicle.getBusType().name().toUpperCase() : "";
         String joined = String.join(" ",
+                vehicle.getPlate() != null ? vehicle.getPlate() : "",
+                vehicle.getModel() != null ? vehicle.getModel() : "",
+                vehicle.getBrand() != null ? vehicle.getBrand() : "",
+                vehicle.getBusBodyType() != null ? vehicle.getBusBodyType() : "",
+                vehicle.getBodyBuilder() != null ? vehicle.getBodyBuilder() : "",
+                vehicle.getChassisBrand() != null ? vehicle.getChassisBrand() : "",
                 vehicle.getOperationName() != null ? vehicle.getOperationName() : "",
                 vehicle.getProjectName() != null ? vehicle.getProjectName() : "",
-                vehicle.getDepartment() != null ? vehicle.getDepartment() : "",
-                vehicle.getModel() != null ? vehicle.getModel() : "",
-                vehicle.getBrand() != null ? vehicle.getBrand() : ""
+                vehicle.getDepartment() != null ? vehicle.getDepartment() : ""
         ).toUpperCase();
 
         if (joined.contains("VAN") || joined.contains("SPRINTER") || joined.contains("MASTER")
                 || joined.contains("DUCATO") || joined.contains("TRANSIT") || joined.contains("DAILY")
-                || vType.contains("VAN") || busType.contains("VAN")) {
+                || joined.contains("EXPERT") || joined.contains("JUMPY") || joined.contains("BOXER")
+                || joined.contains("FIORINO") || joined.contains("KANGOO") || joined.contains("DOBLO")
+                || vType.contains("VAN") || busType.contains("VAN") || vType.contains("CAR_UTILITY")) {
             return "VAN";
         }
         if (joined.contains("MICRO") || joined.contains("MINIBUS") || joined.contains("VOLARE")
-                || joined.contains("SENIOR") || vType.contains("MICRO") || busType.contains("MICRO")) {
+                || joined.contains("SENIOR") || joined.contains("FLY") || joined.contains("THUNDER")
+                || joined.contains("PIPO") || joined.contains("ATTACK") || joined.contains("W8")
+                || joined.contains("W9") || joined.contains("V8") || joined.contains("V9")
+                || vType.contains("MICRO") || busType.contains("MICRO") || vType.contains("MINIBUS")) {
             return "MICRO";
         }
 
@@ -211,7 +220,9 @@ public class PreventiveModel2Service {
             }
         }
         if (joined.contains("RODOV") || joined.contains("TURISM") || joined.contains("VIAGEM")
-                || joined.contains("DOUBLE") || joined.contains("FRETAM")) {
+                || joined.contains("DOUBLE") || joined.contains("FRETAM") || joined.contains("PARADISO")
+                || joined.contains("CAMPIONE") || joined.contains("INVICTUS") || joined.contains("G7")
+                || joined.contains("G8")) {
             return "RODOVIARIO";
         }
         return "URBANO";
