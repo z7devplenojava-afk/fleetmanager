@@ -858,8 +858,8 @@ export function generateCleaningReleasePDF(
   if (supplies && supplies.length > 0) {
     const suppliesRows = supplies.map((s, idx) => [
       (idx + 1).toString(),
-      s.name,
-      `${s.quantity} ${s.unit}`,
+      s.name || (s as any).title || (s as any).descricao || 'Insumo Químico',
+      `${s.quantity ?? 0} ${s.unit || 'ml'}`,
     ]);
 
     autoTable(doc, {
