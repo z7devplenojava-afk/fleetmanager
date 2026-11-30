@@ -14,6 +14,8 @@ public class UserFunctionalityDTO {
     private String icon;
     private String route;
     private String category;
+    /** Perfil (role) ao qual a funcionalidade pertence — usado para agrupar na UI. */
+    private String role;
     private int order;
     private boolean enabled;
 }

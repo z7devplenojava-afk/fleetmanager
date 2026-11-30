@@ -27,7 +27,7 @@ public class UserFunctionalityController {
     private final UserRepository userRepository;
 
     @GetMapping
-    public ResponseEntity<List<UserFunctionalityDTO>> list(@PathVariable UUID userId) {
+    public ResponseEntity<List<UserFunctionalityDTO>> list(@PathVariable("userId") UUID userId) {
         User target = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado"));
         List<String> roles = target.getRoles() == null ? List.of()
@@ -37,7 +37,7 @@ public class UserFunctionalityController {
     }
 
     @PutMapping
-    public ResponseEntity<List<UserFunctionalityDTO>> update(@PathVariable UUID userId,
+    public ResponseEntity<List<UserFunctionalityDTO>> update(@PathVariable("userId") UUID userId,
             @RequestBody UpdateUserFunctionalitiesRequest request,
             @AuthenticationPrincipal User admin) {
         User target = userRepository.findById(userId)

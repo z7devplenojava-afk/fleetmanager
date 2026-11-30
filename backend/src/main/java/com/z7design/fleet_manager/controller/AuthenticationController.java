@@ -218,20 +218,22 @@ public class AuthenticationController {
         }
     }
 
+    @Operation(summary = "Resolve a empresa pelo identificador informado no login",
+            description = "Usado apenas para exibir a logomarca da empresa na tela de login.")
+    @PostMapping("/resolve-company")
+    public ResponseEntity<?> resolveCompany(@RequestBody Map<String, String> body) {
+        String identifier = body != null ? body.get("identifier") : null;
+        return ResponseEntity.ok(authenticationService.resolveLoginBranding(identifier));
+    }
+
     @Operation(summary = "Seleciona o perfil ativo após login com múltiplos perfis",
             description = "Valida que a role pertence ao usuário e devolve um novo token com o perfil escolhido.")
     @PostMapping("/select-profile")
     public ResponseEntity<?> selectProfile(@RequestBody SelectProfileRequest request) {
         try {
-            // /api/auth/** é permitAll: o argumento Authentication não é injetado,
-            // então obtemos o contexto de segurança explicitamente e validamos aqui.
-            Authentication authentication =
-                    org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-            if (authentication == null || authentication.getPrincipal() == null) {
-                return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
-                        .body(Map.of("error", "Não autenticado"));
-            }
-            AuthenticationResponse response = authenticationService.selectProfile(request, authentication);
+            // O token provisório vem no corpo: a sessão ainda não foi persistida
+            // quando o usuário escolhe o perfil.
+            AuthenticationResponse response = authenticationService.selectProfile(request);
             return ResponseEntity.ok(response);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

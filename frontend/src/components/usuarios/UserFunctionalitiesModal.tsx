@@ -9,6 +9,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
+import { getRoleDisplayName } from '@/utils/permissions';
+import { UserRole } from '@/types/user';
 import {
   userFunctionalityService,
   UserFunctionality,
@@ -78,7 +80,19 @@ export const UserFunctionalitiesModal: React.FC<Props> = ({
     }
   };
 
-  const categories = Array.from(new Set(items.map((i) => i.category || 'Geral')));
+  // Cada funcionalidade aparece uma única vez, agrupada pelo perfil (ROLE).
+  const uniqueItems = items.filter(
+    (item, index, all) => all.findIndex((i) => i.id === item.id) === index
+  );
+  const roles = Array.from(new Set(uniqueItems.map((i) => i.role || 'OUTROS')));
+
+  const roleLabel = (role: string) => {
+    try {
+      return getRoleDisplayName(role as UserRole);
+    } catch {
+      return role.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -98,14 +112,14 @@ export const UserFunctionalitiesModal: React.FC<Props> = ({
           </p>
         ) : (
           <div className="space-y-5 py-2">
-            {categories.map((category) => (
-              <div key={category}>
+            {roles.map((role) => (
+              <div key={role}>
                 <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground mb-2">
-                  {category}
+                  {roleLabel(role)}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {items
-                    .filter((item) => (item.category || 'Geral') === category)
+                  {uniqueItems
+                    .filter((item) => (item.role || 'OUTROS') === role)
                     .map((item) => (
                       <label
                         key={item.id}

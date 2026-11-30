@@ -36,7 +36,8 @@ import {
   Filter,
   Check,
   Eye,
-  X
+  X,
+  MapPin
 } from "lucide-react";
 import fleetWorkOrderService, {
   FleetWorkOrder,
@@ -335,11 +336,11 @@ export default function MechanicDashboard() {
     }
   };
 
-  // Renderização da lista de ordens por cards responsivos (Mobile-First / Tablet)
+  // Renderização da lista de ordens por cards responsivos (Mobile-First / Tablet / Desktop)
   const renderOrdersList = (orders: FleetWorkOrder[], emptyMsg: string) => {
     if (orders.length === 0) {
       return (
-        <div className="flex-1 flex flex-col items-center justify-center py-16 text-center text-slate-500 px-4">
+        <div className="flex-1 flex flex-col items-center justify-center py-20 text-center text-slate-500 px-4">
           <Wrench className="w-12 h-12 text-slate-700 mb-3" />
           <h3 className="text-base font-bold text-slate-400">Nenhuma Ordem de Serviço encontrada</h3>
           <p className="text-xs text-slate-600 mt-1 max-w-sm">{emptyMsg}</p>
@@ -348,120 +349,175 @@ export default function MechanicDashboard() {
     }
 
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 p-3 sm:p-4 overflow-y-auto">
-        {orders.map((wo) => {
-          const isAssignedToMe = Boolean(
-            (currentUserId && wo.mechanicId === currentUserId) ||
-            (currentUserName && wo.mechanicName && wo.mechanicName.toLowerCase().includes(currentUserName))
-          );
-          const photoCount = wo.photoAttachments ? wo.photoAttachments.length : 0;
-          const isExternal = wo.laborType === LaborType.EXTERNAL;
-          const isTodoStatus =
-            wo.status === WorkOrderStatus.OPEN ||
-            wo.status === WorkOrderStatus.APPROVED ||
-            wo.status === WorkOrderStatus.DRAFT;
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-4 pb-8">
+          {orders.map((wo) => {
+            const isAssignedToMe = Boolean(
+              (currentUserId && wo.mechanicId === currentUserId) ||
+              (currentUserName && wo.mechanicName && wo.mechanicName.toLowerCase().includes(currentUserName))
+            );
+            const photoCount = wo.photoAttachments ? wo.photoAttachments.length : 0;
+            const isExternal = wo.laborType === LaborType.EXTERNAL;
+            const isTodoStatus =
+              wo.status === WorkOrderStatus.OPEN ||
+              wo.status === WorkOrderStatus.APPROVED ||
+              wo.status === WorkOrderStatus.DRAFT;
 
-          return (
-            <Card
-              key={wo.id}
-              onClick={() => setSelectedWorkOrder(wo)}
-              className="bg-slate-900 border-slate-800 hover:border-slate-600 hover:scale-[1.01] transition-all cursor-pointer shadow-md flex flex-col justify-between rounded-xl overflow-hidden"
-            >
-              <CardHeader className="p-3 sm:p-4 pb-2">
-                <div className="flex justify-between items-start gap-1.5">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-200 bg-slate-950/60">
-                      #{wo.osNumber || wo.id.slice(0, 8).toUpperCase()}
-                    </Badge>
-                    <Badge
-                      className={`text-[10px] font-semibold ${
-                        wo.status === WorkOrderStatus.COMPLETED
-                          ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+            return (
+              <div
+                key={wo.id}
+                onClick={() => setSelectedWorkOrder(wo)}
+                className="bg-slate-900/95 border border-slate-800 hover:border-slate-600 hover:shadow-xl transition-all cursor-pointer rounded-xl overflow-hidden flex flex-col justify-between min-h-[300px] shadow-md group"
+              >
+                {/* 1. TOPO: Identificação da OS, Status, Prioridade e Tipo */}
+                <div className="p-3.5 pb-3 bg-slate-900 border-b border-slate-800/80">
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Badge variant="outline" className="text-xs font-mono font-bold border-slate-700 text-white bg-slate-950/80 px-2 py-0.5">
+                        #{wo.osNumber || wo.id.slice(0, 8).toUpperCase()}
+                      </Badge>
+                      <Badge
+                        className={`text-[10px] font-semibold px-2 py-0.5 ${
+                          wo.status === WorkOrderStatus.COMPLETED
+                            ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                            : wo.status === WorkOrderStatus.IN_PROGRESS
+                            ? 'bg-amber-950 text-amber-300 border-amber-700'
+                            : wo.status === WorkOrderStatus.WAITING_PARTS
+                            ? 'bg-orange-950 text-orange-300 border-orange-700'
+                            : 'bg-sky-950 text-sky-300 border-sky-700'
+                        }`}
+                      >
+                        {wo.status === WorkOrderStatus.COMPLETED
+                          ? 'Finalizada'
                           : wo.status === WorkOrderStatus.IN_PROGRESS
-                          ? 'bg-amber-950 text-amber-300 border-amber-700'
+                          ? 'Em Execução'
                           : wo.status === WorkOrderStatus.WAITING_PARTS
-                          ? 'bg-orange-950 text-orange-300 border-orange-700'
-                          : 'bg-sky-950 text-sky-300 border-sky-700'
+                          ? 'Aguardando Peças'
+                          : 'A Fazer'}
+                      </Badge>
+                      {wo.maintenanceType === 'PREVENTIVA' ? (
+                        <Badge className="bg-teal-950/90 text-teal-300 border-teal-700 text-[10px] font-medium">
+                          📋 Preventiva
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-amber-950/70 text-amber-300 border-amber-700 text-[10px] font-medium">
+                          ⚠️ Corretiva
+                        </Badge>
+                      )}
+                      {isExternal && (
+                        <Badge className="bg-cyan-950/80 text-cyan-300 border-cyan-700 text-[10px]">
+                          <Building className="w-2.5 h-2.5 mr-1" /> Terceirizado
+                        </Badge>
+                      )}
+                    </div>
+
+                    <Badge
+                      variant={wo.priority === 'HIGH' ? 'destructive' : 'secondary'}
+                      className={`text-[10px] uppercase font-bold shrink-0 ${
+                        wo.priority === 'HIGH' ? 'bg-red-950 text-red-400 border-red-800' :
+                        wo.priority === 'MEDIUM' ? 'bg-amber-950/80 text-amber-300 border-amber-800' :
+                        'bg-slate-800 text-slate-300'
                       }`}
                     >
-                      {wo.status === WorkOrderStatus.COMPLETED
-                        ? 'Finalizada'
-                        : wo.status === WorkOrderStatus.IN_PROGRESS
-                        ? 'Em Execução'
-                        : wo.status === WorkOrderStatus.WAITING_PARTS
-                        ? 'Aguardando Peças'
-                        : 'A Fazer'}
+                      {wo.priority === 'HIGH' ? 'ALTA' : wo.priority === 'MEDIUM' ? 'MÉDIA' : 'BAIXA'}
                     </Badge>
-                    {wo.maintenanceType === 'PREVENTIVA' && (
-                      <Badge className="bg-teal-950/80 text-teal-300 border-teal-700 text-[10px]">
-                        Preventiva
-                      </Badge>
-                    )}
-                    {isExternal && (
-                      <Badge className="bg-cyan-950/70 text-cyan-300 border-cyan-800 text-[10px]">
-                        <Building className="w-2.5 h-2.5 mr-1" /> Externo
-                      </Badge>
+                  </div>
+
+                  {/* 2. VEÍCULO EM DESTAQUE: Placa Mercosul + Modelo + Odômetro */}
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {/* Placa estilizada Mercosul */}
+                      <div className="flex items-center bg-slate-950 border border-blue-500/50 rounded px-2.5 py-1 shrink-0 shadow-inner">
+                        <Truck className="h-3.5 w-3.5 text-blue-400 mr-1.5 shrink-0" />
+                        <span className="font-mono font-bold text-xs tracking-wider text-white">
+                          {wo.vehiclePlate || 'SEM PLACA'}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-200 truncate group-hover:text-white transition-colors" title={wo.vehicleModel || 'Veículo da Frota'}>
+                          {wo.vehicleModel || 'Veículo da Frota'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Odômetro na Parada */}
+                    {wo.odometerIn != null && (
+                      <div className="text-right shrink-0">
+                        <span className="text-[11px] font-mono text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/60" title="Odômetro na Parada">
+                          {Number(wo.odometerIn).toLocaleString('pt-BR')} km
+                        </span>
+                      </div>
                     )}
                   </div>
 
-                  <Badge
-                    variant={wo.priority === 'HIGH' ? 'destructive' : 'secondary'}
-                    className={`text-[10px] uppercase font-bold ${
-                      wo.priority === 'HIGH' ? 'bg-red-950 text-red-400 border-red-800' :
-                      wo.priority === 'MEDIUM' ? 'bg-amber-950/80 text-amber-300 border-amber-800' :
-                      'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    {wo.priority === 'HIGH' ? 'ALTA' : wo.priority === 'MEDIUM' ? 'MÉDIA' : 'BAIXA'}
-                  </Badge>
+                  {/* 3. CLIENTE & OBRA / GARAGEM */}
+                  {(wo.clientName || wo.workPostName || wo.garageName) && (
+                    <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400 truncate bg-slate-950/40 px-2 py-1 rounded border border-slate-800/50">
+                      <MapPin className="h-3 w-3 text-red-400 shrink-0" />
+                      <span className="truncate">
+                        {wo.clientName ? `${wo.clientName}` : ''}
+                        {wo.workPostName ? ` • ${wo.workPostName}` : ''}
+                        {!wo.clientName && !wo.workPostName && wo.garageName ? wo.garageName : ''}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                <CardTitle className="text-sm sm:text-base font-bold text-white mt-2 flex items-center gap-2">
-                  <Truck className="h-4 w-4 text-red-500 shrink-0" />
-                  <span className="font-mono tracking-wide">{wo.vehiclePlate || 'Sem Placa'}</span>
-                  {wo.vehicleModel && (
-                    <span className="text-xs font-normal text-slate-400 truncate">
-                      • {wo.vehicleModel}
+                {/* 4. CONTEÚDO CENTRAL: Diagnóstico / Motivo do Serviço */}
+                <div className="p-3.5 py-2.5 flex-1 flex flex-col justify-between space-y-2.5">
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">
+                      Diagnóstico / Defeito Reclamado:
                     </span>
-                  )}
-                </CardTitle>
-              </CardHeader>
-
-              <CardContent className="p-3 sm:p-4 pt-1 space-y-2.5">
-                <p className="text-xs text-slate-300 line-clamp-2 min-h-[32px]">
-                  {wo.stopReason || wo.notes || 'Sem observações cadastradas.'}
-                </p>
-
-                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                    {isAssignedToMe ? (
-                      <span className="text-emerald-400 font-semibold truncate text-[11px]">
-                        Você (Responsável)
-                      </span>
-                    ) : wo.mechanicName ? (
-                      <span className="truncate max-w-[130px] text-[11px] text-slate-200">
-                        {wo.mechanicName}
-                      </span>
-                    ) : (
-                      <em className="text-slate-500 text-[11px]">Não atribuído</em>
-                    )}
+                    <p className="text-xs text-slate-300 line-clamp-3 leading-relaxed bg-slate-950/50 p-2.5 rounded-lg border border-slate-800/60 font-sans">
+                      {wo.stopReason || wo.anomaliesDescription || wo.notes || (wo.maintenanceType === 'PREVENTIVA' ? 'Revisão preventiva periódica programada da frota.' : 'Sem observações técnicas adicionais registradas.')}
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                    {photoCount > 0 && (
-                      <span className="flex items-center gap-1 text-[11px] text-sky-400 font-mono mr-1" title={`${photoCount} evidências fotográficas`}>
-                        <Camera className="h-3 w-3" /> {photoCount}
-                      </span>
-                    )}
+                  {/* Linha de Responsável Técnico & Data de Entrada */}
+                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                      {isAssignedToMe ? (
+                        <span className="text-emerald-400 font-semibold truncate text-[11px] flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse"></span>
+                          Você (Responsável)
+                        </span>
+                      ) : wo.mechanicName ? (
+                        <span className="truncate max-w-[140px] text-[11px] text-slate-200" title={wo.mechanicName}>
+                          {wo.mechanicName}
+                        </span>
+                      ) : (
+                        <span className="text-amber-400/90 text-[11px] italic">
+                          Disponível para assumir
+                        </span>
+                      )}
+                    </div>
 
+                    <div className="flex items-center gap-2 shrink-0">
+                      {photoCount > 0 && (
+                        <span className="flex items-center gap-1 text-[11px] text-sky-400 font-mono" title={`${photoCount} fotos de evidência`}>
+                          <Camera className="h-3 w-3" /> {photoCount}
+                        </span>
+                      )}
+                      <span className="text-[10px] text-slate-500 font-mono">
+                        {wo.stopDate ? new Date(wo.stopDate).toLocaleDateString('pt-BR') : wo.createdAt ? new Date(wo.createdAt).toLocaleDateString('pt-BR') : '-'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5. RODAPÉ COM AÇÕES RÁPIDAS */}
+                <div className="p-3 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1.5">
                     {!isAssignedToMe && wo.status !== WorkOrderStatus.COMPLETED && wo.status !== WorkOrderStatus.CANCELLED && (
                       <Button
                         size="sm"
                         onClick={(e) => handleAssignToMe(wo.id, e)}
-                        className="h-8 px-3 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm transition-all rounded-lg active:scale-95"
+                        className="h-7 px-2.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm transition-all rounded-lg active:scale-95"
+                        title="Assumir responsabilidade técnica desta O.S."
                       >
-                        <Wrench className="w-3.5 h-3.5 mr-1" />
+                        <Wrench className="w-3 h-3 mr-1" />
                         Assumir O.S.
                       </Button>
                     )}
@@ -470,12 +526,29 @@ export default function MechanicDashboard() {
                       <Button
                         size="sm"
                         onClick={(e) => handleStartExecution(wo.id, e)}
-                        className="h-8 px-2.5 text-xs bg-amber-600 hover:bg-amber-500 text-white font-semibold shadow-sm transition-all rounded-lg active:scale-95"
+                        className="h-7 px-2.5 text-xs bg-amber-600 hover:bg-amber-500 text-white font-semibold shadow-sm transition-all rounded-lg active:scale-95"
+                        title="Iniciar a execução da O.S."
                       >
                         <Play className="w-3 h-3 mr-1" />
                         Iniciar
                       </Button>
                     )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 ml-auto">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        generateFleetWorkOrderPDFDownload(wo);
+                      }}
+                      className="h-7 px-2 text-xs border-slate-700 bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg"
+                      title="Imprimir / Baixar Ficha PDF"
+                    >
+                      <Download className="w-3 h-3 mr-1 text-red-400" />
+                      Ficha PDF
+                    </Button>
 
                     <Button
                       size="sm"
@@ -484,17 +557,18 @@ export default function MechanicDashboard() {
                         e.stopPropagation();
                         setSelectedWorkOrder(wo);
                       }}
-                      className="h-8 px-2.5 text-xs border-slate-700 bg-slate-950 text-slate-200 hover:text-white hover:bg-slate-800 rounded-lg"
+                      className="h-7 px-2.5 text-xs border-blue-800/80 bg-blue-950/40 text-blue-300 hover:text-white hover:bg-blue-900/60 rounded-lg font-medium"
+                      title="Abrir e editar dados da O.S."
                     >
-                      <FileText className="w-3 h-3 mr-1 text-red-400" />
+                      <FileText className="w-3 h-3 mr-1 text-blue-400" />
                       Editar O.S.
                     </Button>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          );
-        })}
+              </div>
+            );
+          })}
+        </div>
       </div>
     );
   };
@@ -621,7 +695,7 @@ export default function MechanicDashboard() {
         </div>
 
         {/* Área Principal de Conteúdo */}
-        <div className="flex-1 overflow-hidden flex flex-col">
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
           {isLoading ? (
             <div className="flex-1 h-full flex items-center justify-center">
               <Loader2 className="w-10 h-10 animate-spin text-red-500" />

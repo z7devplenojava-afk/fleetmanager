@@ -1923,6 +1923,12 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
     if (userRoles.some(r => r === 'SUPER_ADMIN' || r === 'FLEX_ADMIN')) {
       return null;
     }
+    // O perfil ativo escolhido no login define o menu. Usuários com múltiplos
+    // perfis não devem acumular itens de todas as roles.
+    const activeRole = (user?.role || '').replace(/^ROLE_/, '').toUpperCase();
+    if (activeRole && ROLE_ALLOWED_ITEM_IDS[activeRole as UserRole]) {
+      return ROLE_ALLOWED_ITEM_IDS[activeRole as UserRole] || null;
+    }
     if (isDriverUser(user) && !userRoles.some(r => r.includes('GESTOR') || r.includes('ADMIN') || r.includes('ENCARREGADO'))) {
       return ROLE_ALLOWED_ITEM_IDS.MOTORISTA || null;
     }

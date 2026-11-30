@@ -187,6 +187,19 @@ public class RoleFunctionalityService {
                 new Functionality("relatorios", "Relatório Consolidado", "Relatórios consolidados de operação, manutenção e custos", "BarChart", "/gestao-trafego/painel-operacional?tab=relatorio", "reports", 11)
             );
 
+            case "MOTORISTA", "DRIVER" -> Arrays.asList(
+                new Functionality("dashboard", "Dashboard do Motorista", "Visão geral do motorista", "LayoutDashboard", "/driver-dashboard", "primary", 1),
+                new Functionality("driver-formulario-diario", "Formulário Diário", "Percursos, horários e KM", "FileSpreadsheet", "/driver/formulario-diario", "driver", 2),
+                new Functionality("driver-checklist", "Checklist & Avarias", "Vistoria, pneus e avarias", "ClipboardCheck", "/driver/checklist", "driver", 3),
+                new Functionality("driver-trips", "Viagens e Rotas", "Viagem ativa, embarque e fechamento", "Bus", "/driver/trip/active", "driver", 4),
+                new Functionality("driver-escalas", "Minhas Escalas", "Escalas em PDF", "Calendar", "/driver/trips", "driver", 5),
+                new Functionality("driver-os", "Ordem de Serviço", "Chamado de manutenção com fotos", "Wrench", "/driver/work-orders", "maintenance", 6),
+                new Functionality("ponto-eletronico", "Ponto Eletrônico", "Registro de entrada e saída", "Clock", "/rh/ponto-eletronico", "personal", 7),
+                new Functionality("driver-controle-horas", "Controle de Horas", "Espelho de ponto e banco de horas", "CheckCircle2", "/rh/controle-horas", "personal", 8),
+                new Functionality("meus-holerites", "Meus Holerites", "Comprovantes e holerites", "FileText", "/meus-holerites", "personal", 9),
+                new Functionality("mensagens", "Mensagens", "Comunicação interna e avisos", "MessageSquare", "/mensagens", "communication", 10)
+            );
+
             case "MANUTENCAO", "GESTOR_DE_MANUTENCAO", "ENCARREGADO_DE_MANUTENCAO" -> Arrays.asList(
                 new Functionality("dashboard", "Dashboard Manutenção", "Dashboard principal da oficina e frota", "LayoutDashboard", "/manutencao", "primary", 1),
                 new Functionality("fleet", "Frota", "Gestão de veículos", "Car", "/frota", "fleet", 2),

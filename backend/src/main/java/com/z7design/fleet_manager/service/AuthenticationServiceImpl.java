@@ -357,11 +357,65 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     }
 
     @Override
-    public AuthenticationResponse selectProfile(SelectProfileRequest request, Authentication authentication) {
-        User user = getCurrentUser(authentication);
-        if (user == null) {
-            throw new IllegalArgumentException("Usuário não autenticado");
+    public java.util.Map<String, Object> resolveLoginBranding(String identifier) {
+        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        result.put("found", false);
+        if (identifier == null || identifier.isBlank()) {
+            return result;
         }
+        try {
+            String cleanDigits = identifier.replaceAll("\\D", "");
+            User user = userRepository.findByIdentifierNative(identifier.trim(), cleanDigits)
+                    .or(() -> userRepository.findByEmailNative(identifier.trim()))
+                    .orElse(null);
+            if (user == null) {
+                return result;
+            }
+
+            UUID companyId = user.getCompanyId();
+            if (companyId == null) {
+                Employee emp = employeeRepository.findByUserId(user.getId()).orElse(null);
+                if (emp != null) companyId = emp.getCompanyId();
+            }
+            if (companyId == null) {
+                Company resolved = userCompanyResolver.resolveCompany(user).orElse(null);
+                if (resolved != null) companyId = resolved.getId();
+            }
+            if (companyId == null) {
+                return result;
+            }
+
+            Company company = companyRepository.findById(companyId).orElse(null);
+            if (company == null) {
+                return result;
+            }
+            result.put("found", true);
+            result.put("id", company.getId() != null ? company.getId().toString() : "");
+            result.put("nome", company.getName() != null ? company.getName() : "");
+            result.put("sigla", company.getSigla() != null ? company.getSigla() : "");
+            result.put("logoUrl", company.getLogoUrl() != null ? company.getLogoUrl() : "");
+            result.put("iconUrl", company.getIconUrl() != null ? company.getIconUrl() : "");
+        } catch (Exception e) {
+            log.debug("Não foi possível resolver empresa para o login: {}", e.getMessage());
+        }
+        return result;
+    }
+
+    @Override
+    public AuthenticationResponse selectProfile(SelectProfileRequest request) {
+        if (request == null || request.getToken() == null || request.getToken().isBlank()) {
+            throw new IllegalArgumentException("Token provisório não informado");
+        }
+        String username = jwtService.extractUsername(request.getToken());
+        if (username == null || "anonymousUser".equalsIgnoreCase(username)) {
+            throw new IllegalArgumentException("Token provisório inválido");
+        }
+        org.springframework.security.core.userdetails.UserDetails details =
+                userDetailsService.loadUserByUsername(username);
+        if (!jwtService.isTokenValid(request.getToken(), details)) {
+            throw new IllegalArgumentException("Token provisório inválido ou expirado");
+        }
+        User user = (User) details;
         String selectedRole = request != null ? request.getRole() : null;
         if (selectedRole == null || selectedRole.isBlank()) {
             throw new IllegalArgumentException("Perfil não informado");

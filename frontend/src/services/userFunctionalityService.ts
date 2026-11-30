@@ -7,6 +7,8 @@ export interface UserFunctionality {
   icon?: string;
   route?: string;
   category?: string;
+  /** Perfil (role) ao qual a funcionalidade pertence. */
+  role?: string;
   order: number;
   enabled: boolean;
 }

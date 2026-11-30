@@ -17,7 +17,10 @@ public interface AuthenticationService {
     AuthenticationResponse registerPassenger(PassengerRegistrationRequestDTO request);
     AuthenticationResponse authenticate(AuthenticationRequest request);
     AuthenticationResponse refreshToken(RefreshTokenRequest request);
-    AuthenticationResponse selectProfile(SelectProfileRequest request, Authentication authentication);
+    AuthenticationResponse selectProfile(SelectProfileRequest request);
+
+    /** Identifica a empresa pelo CPF/matrícula/e-mail informado no login (para exibir a logo). */
+    java.util.Map<String, Object> resolveLoginBranding(String identifier);
     User getCurrentUser(UUID userId);
     User getCurrentUser(Authentication authentication);
 } 

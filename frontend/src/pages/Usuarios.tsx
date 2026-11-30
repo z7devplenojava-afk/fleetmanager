@@ -842,9 +842,10 @@ const Usuarios: React.FC = () => {
                                 size="sm"
                                 onClick={() => setFunctionalityTarget(user)}
                                 title="Funcionalidades"
-                                className="h-8 w-8 p-0 text-muted-foreground hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/40 rounded-lg transition-colors"
+                                className="h-8 px-2 text-xs gap-1.5 text-muted-foreground hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/40 rounded-lg transition-colors"
                               >
                                 <Settings2 className="h-4 w-4" />
+                                <span className="hidden lg:inline">Funcionalidades</span>
                               </Button>
                             )}
                             {canManageUser(user) && String(user.id) !== String(currentUser?.id) && (

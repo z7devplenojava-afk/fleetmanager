@@ -832,9 +832,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const response = await api.post('/auth/select-profile', {
         role,
         companyId: pending?.empresa?.id,
-      }, {
-        // A sessão ainda não foi persistida; usamos o token provisório da escolha.
-        headers: { Authorization: `Bearer ${pendingToken}` },
+        token: pendingToken,
       });
       const data = response.data;
       if (!data?.token) throw new Error('O servidor não retornou um token válido');

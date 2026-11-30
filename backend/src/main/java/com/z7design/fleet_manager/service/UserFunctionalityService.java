@@ -39,27 +39,40 @@ public class UserFunctionalityService {
                         p -> Boolean.TRUE.equals(p.getEnabled()),
                         (a, b) -> b));
 
-        Set<RoleFunctionalityService.Functionality> catalog = new LinkedHashSet<>();
+        List<UserFunctionalityDTO> result = new ArrayList<>();
         if (roles != null) {
+            // Um mesmo recurso aparece em vários perfis: agrupamos por ROLE e
+            // eliminamos repetições dentro de cada perfil pelo id da funcionalidade.
             for (String role : roles) {
-                if (role != null && !role.isBlank()) {
-                    catalog.addAll(roleFunctionalityService.getFunctionalitiesForRole(role));
+                if (role == null || role.isBlank())
+                    continue;
+                String roleName = role.trim().toUpperCase(java.util.Locale.ROOT);
+                Map<String, RoleFunctionalityService.Functionality> byId = new LinkedHashMap<>();
+                for (RoleFunctionalityService.Functionality f
+                        : roleFunctionalityService.getFunctionalitiesForRole(roleName)) {
+                    if (f != null && f.getId() != null) {
+                        byId.putIfAbsent(f.getId(), f);
+                    }
+                }
+                for (RoleFunctionalityService.Functionality f : byId.values()) {
+                    result.add(UserFunctionalityDTO.builder()
+                            .id(f.getId())
+                            .name(f.getName())
+                            .description(f.getDescription())
+                            .icon(f.getIcon())
+                            .route(f.getRoute())
+                            .category(f.getCategory())
+                            .role(roleName)
+                            .order(f.getOrder())
+                            .enabled(overrides.getOrDefault(f.getId(), true))
+                            .build());
                 }
             }
         }
 
-        return catalog.stream()
-                .map(f -> UserFunctionalityDTO.builder()
-                        .id(f.getId())
-                        .name(f.getName())
-                        .description(f.getDescription())
-                        .icon(f.getIcon())
-                        .route(f.getRoute())
-                        .category(f.getCategory())
-                        .order(f.getOrder())
-                        .enabled(overrides.getOrDefault(f.getId(), true))
-                        .build())
-                .sorted(Comparator.comparingInt(UserFunctionalityDTO::getOrder))
+        return result.stream()
+                .sorted(Comparator.comparing(UserFunctionalityDTO::getRole)
+                        .thenComparingInt(UserFunctionalityDTO::getOrder))
                 .collect(Collectors.toList());
     }
 

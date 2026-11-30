@@ -4,6 +4,7 @@ import { Eye, EyeOff, AlertTriangle, User, Shield, Building2, UserPlus } from 'l
 import SEO from '@/components/SEO';
 import Logo from '../components/Logo';
 import { useAuth } from '@/contexts/AuthContext';
+import api from '@/lib/axios';
 import { resolveCompanyLogoUrl } from '@/utils/logoUtils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
@@ -31,6 +32,8 @@ const Login = () => {
   const { toast } = useToast();
   const isSubmitting = useRef(false);
 
+  const [resolvedEmpresa, setResolvedEmpresa] = useState<EmpresaInfo | null>(null);
+
   // Tenta recuperar empresa da última sessão para exibir logo na tela de login
   const lastEmpresa = useMemo<EmpresaInfo | null>(() => {
     try {
@@ -42,8 +45,10 @@ const Login = () => {
 
   // Monta URL da logo da empresa
   const empresaLogoSrc = useMemo(() => {
-    return resolveCompanyLogoUrl(lastEmpresa?.logoUrl);
-  }, [lastEmpresa]);
+    return resolveCompanyLogoUrl(
+      resolvedEmpresa?.logoUrl || resolvedEmpresa?.iconUrl || lastEmpresa?.logoUrl
+    );
+  }, [resolvedEmpresa, lastEmpresa]);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -53,6 +58,40 @@ const Login = () => {
   const [selectingProfile, setSelectingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
+
+  // Ao informar CPF/matrícula/e-mail, identifica a empresa e troca a logo exibida.
+  useEffect(() => {
+    const identifier = username.trim();
+    if (identifier.length < 3) {
+      setResolvedEmpresa(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await api.post('/auth/resolve-company', { identifier });
+        const data = response.data;
+        if (cancelled) return;
+        if (data?.found) {
+          setResolvedEmpresa({
+            id: data.id || '',
+            nome: data.nome || '',
+            sigla: data.sigla || undefined,
+            logoUrl: data.logoUrl || undefined,
+            iconUrl: data.iconUrl || undefined,
+          });
+        } else {
+          setResolvedEmpresa(null);
+        }
+      } catch {
+        if (!cancelled) setResolvedEmpresa(null);
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [username]);
 
   useEffect(() => {
     const savedUsername = localStorage.getItem('rememberedUsername');
@@ -438,6 +477,7 @@ const Login = () => {
               disabled={selectingProfile}
               onClick={() => {
                 setProfileError('');
+                setResolvedEmpresa(null);
                 cancelProfileSelection?.();
               }}
             >

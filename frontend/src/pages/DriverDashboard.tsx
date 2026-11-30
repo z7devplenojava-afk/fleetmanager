@@ -200,8 +200,9 @@ const DriverDashboard: React.FC = () => {
     const paidFines = fines.filter(f => f.status === 'PAID');
     const totalPending = pendingFines.reduce((acc, f) => acc + (f.amount || 0), 0);
 
-    const quickActions = [
+    const allQuickActions = [
         {
+            key: 'driver-formulario-diario',
             title: 'Formulário Diário',
             description: 'Controle de percursos, horários, KM inicial/final e passageiros',
             icon: FileSpreadsheet,
@@ -209,6 +210,7 @@ const DriverDashboard: React.FC = () => {
             to: '/driver/formulario-diario'
         },
         {
+            key: 'driver-checklist',
             title: 'Checklist & Avarias (Vistoria)',
             description: 'Mapa de avarias na carroceria, pneus, níveis e KM',
             icon: ClipboardCheck,
@@ -216,6 +218,7 @@ const DriverDashboard: React.FC = () => {
             to: '/driver/checklist'
         },
         {
+            key: 'driver-trips',
             title: 'Viagens e Rotas',
             description: 'Acompanhe sua viagem, embarque e fechamento de KM',
             icon: Bus,
@@ -223,6 +226,7 @@ const DriverDashboard: React.FC = () => {
             to: '/driver/trip/active'
         },
         {
+            key: 'driver-escalas',
             title: 'Minhas Escalas',
             description: 'Veja, visualize e baixe sua escala em PDF',
             icon: Calendar,
@@ -230,6 +234,7 @@ const DriverDashboard: React.FC = () => {
             to: '/driver/trips'
         },
         {
+            key: 'driver-os',
             title: 'Ordem de Serviço (OS)',
             description: 'Abrir chamado de manutenção e fotos com câmera',
             icon: Wrench,
@@ -237,6 +242,7 @@ const DriverDashboard: React.FC = () => {
             to: '/driver/work-orders'
         },
         {
+            key: 'ponto-eletronico',
             title: 'Ponto Eletrônico',
             description: 'Registre sua entrada, intervalos e saída diária',
             icon: Clock,
@@ -244,6 +250,7 @@ const DriverDashboard: React.FC = () => {
             to: '/rh/ponto-eletronico'
         },
         {
+            key: 'driver-controle-horas',
             title: 'Controle de Horas',
             description: 'Espelho de ponto e banco de horas',
             icon: CheckCircle2,
@@ -251,6 +258,7 @@ const DriverDashboard: React.FC = () => {
             to: '/rh/controle-horas'
         },
         {
+            key: 'meus-holerites',
             title: 'Meus Holerites',
             description: 'Baixe seus comprovantes e holerites',
             icon: FileSpreadsheet,
@@ -258,6 +266,7 @@ const DriverDashboard: React.FC = () => {
             to: '/meus-holerites'
         },
         {
+            key: 'mensagens',
             title: 'Mensagens',
             description: 'Comunicação interna e avisos',
             icon: MessageSquare,
@@ -265,6 +274,10 @@ const DriverDashboard: React.FC = () => {
             to: '/mensagens'
         }
     ];
+
+    // Funcionalidades não habilitadas pelo administrador são ocultadas.
+    const toggles = user?.enabledFunctionalities || {};
+    const quickActions = allQuickActions.filter(a => toggles[a.key] !== false);
 
     const firstScheduleWithVehicle = upcomingSchedules.find((s) => s.vehicle?.plate || s.vehiclePlate);
 

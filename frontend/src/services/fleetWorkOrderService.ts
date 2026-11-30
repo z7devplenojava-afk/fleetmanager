@@ -139,6 +139,9 @@ export interface FleetWorkOrder {
 
     // Envolvidos PRD
     clientId?: string;
+    clientName?: string;
+    workPostId?: string;
+    workPostName?: string;
     sectorId?: string;
     requesterId?: string;
     requesterName?: string;
