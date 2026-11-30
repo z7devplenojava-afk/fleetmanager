@@ -72,10 +72,13 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
         enabled: isOpen,
     });
 
-    // Tanques filtrados pela garagem selecionada (ou todos se não selecionou)
+    // Tanques filtrados pela garagem selecionada (ou todos se não selecionou ou se a garagem não tiver tanques)
     const filteredTanks = selectedGarageId
         ? tanks.filter((t) => t.garageId === selectedGarageId)
         : tanks;
+
+    // Tanques a exibir: se filtrados estiver vazio mas houver tanques gerais, exibe todos para nunca sumir
+    const displayTanks = filteredTanks.length > 0 ? filteredTanks : tanks;
 
     // Se o usuário selecionar uma garagem e já houver tanques nela, sugere alocação no tanque dessa garagem
     const handleSelectGarage = (garageId: string) => {
@@ -523,13 +526,18 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                                 </div>
 
                                 {/* Resumo Visual dos Tanques e Estoque Atual */}
-                                {filteredTanks.length > 0 && (
+                                {displayTanks.length > 0 ? (
                                     <div className="space-y-1.5">
-                                        <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
-                                            Estoque Atual dos Tanques:
-                                        </span>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
+                                                Tanques e Nível de Estoque Atual:
+                                            </span>
+                                            <span className="text-[10px] text-gray-500">
+                                                (Clique no card para direcionar a descarga da nota)
+                                            </span>
+                                        </div>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                            {filteredTanks.map((t) => {
+                                            {displayTanks.map((t) => {
                                                 const pct = Math.min(100, Math.max(0, (t.currentLevel / t.capacity) * 100));
                                                 const isAllocated = allocations.some((a) => a.fuelTankId === t.id && Number(a.liters) > 0);
                                                 return (
@@ -554,6 +562,9 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                                                                 {t.fuelType}
                                                             </Badge>
                                                         </div>
+                                                        <div className="text-[11px] text-gray-400 mt-0.5 truncate">
+                                                            Garagem: <span className="text-seguranca-yellow">{t.garageName || 'Garagem Principal'}</span>
+                                                        </div>
                                                         <div className="flex justify-between items-baseline mt-1 text-[11px]">
                                                             <span className="text-gray-400">Estoque Atual:</span>
                                                             <span className="font-bold text-blue-400">
@@ -572,6 +583,10 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                                                 );
                                             })}
                                         </div>
+                                    </div>
+                                ) : (
+                                    <div className="p-3 bg-seguranca-black/40 rounded-lg border border-gray-800 text-center text-xs text-gray-400">
+                                        Nenhum tanque cadastrado na base. Cadastre um tanque na aba "Tanques & Bombas" para gerenciar o estoque.
                                     </div>
                                 )}
 
