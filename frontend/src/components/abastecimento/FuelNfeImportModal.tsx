@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { stockNfeService } from '@/services/stockNfeService';
 import fuelPumpService, { FuelTank, FuelNfeImportRequest, FuelNfeTankAllocation } from '@/services/fuelPumpService';
+import { garageService, Garage } from '@/services/garageService';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
     FileUp,
@@ -57,6 +58,13 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
     const [totalInvoiceAmount, setTotalInvoiceAmount] = useState<number>(0);
     const [totalLitersNota, setTotalLitersNota] = useState<number>(0);
     const [unitPrice, setUnitPrice] = useState<number>(0);
+    const [selectedGarageId, setSelectedGarageId] = useState<string>('');
+
+    const { data: garages = [] } = useQuery({
+        queryKey: ['garages'],
+        queryFn: () => garageService.list(),
+        enabled: isOpen,
+    });
 
     const { data: tanks = [] } = useQuery({
         queryKey: ['fuelTanks'],
@@ -64,12 +72,33 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
         enabled: isOpen,
     });
 
-    // Se a NF já estiver carregada e o total de alocações estiver zerado, auto-aloca assim que os tanques estiverem disponíveis
-    React.useEffect(() => {
-        if (parsedData && tanks.length > 0 && totalLitersNota > 0 && allocations.length === 0) {
+    // Tanques filtrados pela garagem selecionada (ou todos se não selecionou)
+    const filteredTanks = selectedGarageId
+        ? tanks.filter((t) => t.garageId === selectedGarageId)
+        : tanks;
+
+    // Se o usuário selecionar uma garagem e já houver tanques nela, sugere alocação no tanque dessa garagem
+    const handleSelectGarage = (garageId: string) => {
+        setSelectedGarageId(garageId);
+        const tanksInGarage = tanks.filter((t) => t.garageId === garageId);
+        if (tanksInGarage.length > 0 && totalLitersNota > 0) {
             setAllocations([
                 {
-                    fuelTankId: tanks[0].id,
+                    fuelTankId: tanksInGarage[0].id,
+                    liters: totalLitersNota,
+                },
+            ]);
+        }
+    };
+
+    // Auto-alocação inicial quando tiver tanques
+    React.useEffect(() => {
+        if (parsedData && tanks.length > 0 && totalLitersNota > 0 && allocations.length === 0) {
+            const firstTank = tanks[0];
+            if (firstTank.garageId) setSelectedGarageId(firstTank.garageId);
+            setAllocations([
+                {
+                    fuelTankId: firstTank.id,
                     liters: totalLitersNota,
                 },
             ]);
@@ -79,6 +108,7 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
     const resetState = () => {
         setParsedData(null);
         setAllocations([]);
+        setSelectedGarageId('');
         setBankSlipLine('');
         setDueDate('');
         setInvoiceNumber('');
@@ -442,14 +472,14 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                             )}
 
                             {/* Alocação em Tanques (Estoque Físico) */}
-                            <div className="bg-seguranca-black/60 p-4 rounded-xl border border-gray-700/60 space-y-3">
-                                <div className="flex items-center justify-between">
+                            <div className="bg-seguranca-black/60 p-4 rounded-xl border border-gray-700/60 space-y-4">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                     <div>
                                         <h4 className="text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
-                                            <Fuel size={16} /> Destino do Combustível (Atualização de Estoque)
+                                            <Fuel size={16} /> Destino do Combustível & Tanques da Garagem
                                         </h4>
                                         <p className="text-[11px] text-gray-400">
-                                            A quantidade da nota será somada ao nível atual do tanque: <em>(Novo Nível = Atual + Nota)</em>.
+                                            Selecione a garagem e o tanque onde o combustível será descarregado <em>(Novo Nível = Atual + Nota)</em>.
                                         </p>
                                     </div>
                                     <Button
@@ -462,7 +492,91 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                                     </Button>
                                 </div>
 
-                                <div className="space-y-3">
+                                {/* Campo da Garagem */}
+                                <div className="bg-seguranca-black/40 p-3 rounded-lg border border-gray-800 space-y-1.5">
+                                    <div className="flex items-center justify-between">
+                                        <Label className="text-xs text-gray-200 font-semibold flex items-center gap-1.5">
+                                            <Building2 size={14} className="text-seguranca-yellow" />
+                                            Garagem de Execução / Descarga *
+                                        </Label>
+                                        {selectedGarageId && (
+                                            <Badge variant="outline" className="text-seguranca-yellow border-seguranca-yellow/40 text-[10px]">
+                                                {filteredTanks.length} {filteredTanks.length === 1 ? 'tanque disponível' : 'tanques disponíveis'}
+                                            </Badge>
+                                        )}
+                                    </div>
+                                    <Select
+                                        value={selectedGarageId}
+                                        onValueChange={handleSelectGarage}
+                                    >
+                                        <SelectTrigger className="bg-seguranca-black border-gray-700 text-white text-xs">
+                                            <SelectValue placeholder="Selecione a garagem para filtrar os tanques" />
+                                        </SelectTrigger>
+                                        <SelectContent className="bg-seguranca-graphite border-gray-600 text-white">
+                                            {garages.map((g: Garage) => (
+                                                <SelectItem key={g.id} value={g.id}>
+                                                    {g.name} ({g.code || 'Garagem Operacional'})
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                {/* Resumo Visual dos Tanques e Estoque Atual */}
+                                {filteredTanks.length > 0 && (
+                                    <div className="space-y-1.5">
+                                        <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
+                                            Estoque Atual dos Tanques:
+                                        </span>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                                            {filteredTanks.map((t) => {
+                                                const pct = Math.min(100, Math.max(0, (t.currentLevel / t.capacity) * 100));
+                                                const isAllocated = allocations.some((a) => a.fuelTankId === t.id && Number(a.liters) > 0);
+                                                return (
+                                                    <div
+                                                        key={t.id}
+                                                        onClick={() => {
+                                                            if (allocations.length === 0) {
+                                                                setAllocations([{ fuelTankId: t.id, liters: totalLitersNota }]);
+                                                            } else {
+                                                                updateAllocation(0, 'fuelTankId', t.id);
+                                                            }
+                                                        }}
+                                                        className={`p-2.5 rounded-lg border cursor-pointer transition-all ${
+                                                            isAllocated
+                                                                ? 'bg-blue-950/40 border-blue-500/80 shadow-md shadow-blue-900/20'
+                                                                : 'bg-seguranca-black/30 border-gray-800 hover:border-gray-600'
+                                                        }`}
+                                                    >
+                                                        <div className="flex justify-between items-center text-xs">
+                                                            <strong className="text-white">{t.name}</strong>
+                                                            <Badge variant="outline" className="text-[10px] py-0 px-1 border-gray-600 text-gray-300">
+                                                                {t.fuelType}
+                                                            </Badge>
+                                                        </div>
+                                                        <div className="flex justify-between items-baseline mt-1 text-[11px]">
+                                                            <span className="text-gray-400">Estoque Atual:</span>
+                                                            <span className="font-bold text-blue-400">
+                                                                {t.currentLevel.toLocaleString()} L / {t.capacity.toLocaleString()} L
+                                                            </span>
+                                                        </div>
+                                                        <div className="w-full bg-gray-800 h-1.5 rounded-full overflow-hidden mt-1.5 border border-gray-700">
+                                                            <div
+                                                                className={`h-full ${
+                                                                    pct < 20 ? 'bg-red-500' : pct < 50 ? 'bg-amber-500' : 'bg-emerald-500'
+                                                                }`}
+                                                                style={{ width: `${pct}%` }}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Linhas de Alocação de Litros por Tanque */}
+                                <div className="space-y-3 pt-1">
                                     {allocations.length === 0 ? (
                                         <div className="p-4 bg-seguranca-black/40 rounded-lg border border-gray-700/60 text-center">
                                             <p className="text-gray-300 text-xs mb-2">Nenhum tanque vinculado para alocação.</p>
@@ -498,10 +612,9 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                                                                 <SelectValue placeholder="Selecione o tanque" />
                                                             </SelectTrigger>
                                                             <SelectContent className="bg-seguranca-graphite border-gray-600 text-white">
-                                                                {tanks.map((t) => (
+                                                                {(filteredTanks.length > 0 ? filteredTanks : tanks).map((t) => (
                                                                     <SelectItem key={t.id} value={t.id}>
-                                                                        {t.name} ({t.fuelType} - Garagem: {t.garageName || 'N/A'}) - Atual:{' '}
-                                                                        {t.currentLevel.toLocaleString()} L
+                                                                        {t.name} ({t.fuelType} - Garagem: {t.garageName || 'N/A'}) - Estoque Atual: {t.currentLevel.toLocaleString()} L / {t.capacity.toLocaleString()} L
                                                                     </SelectItem>
                                                                 ))}
                                                             </SelectContent>
