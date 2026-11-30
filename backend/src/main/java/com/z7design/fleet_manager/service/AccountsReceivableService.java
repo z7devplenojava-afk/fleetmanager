@@ -52,12 +52,15 @@ public class AccountsReceivableService {
     private final RentalInvoiceService rentalInvoiceService;
     
     /**
-     * Buscar todas as contas a receber com paginaÃ§Ã£o
+     * Buscar todas as contas a receber com paginação
      */
     @Transactional(readOnly = true)
     public Page<AccountsReceivableDTO> getAllAccountsReceivable(Pageable pageable) {
         log.info("Buscando todas as contas a receber com paginação");
-        Page<AccountsReceivable> accounts = accountsReceivableRepository.findAll(pageable);
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        Page<AccountsReceivable> accounts = (tenantId != null)
+                ? accountsReceivableRepository.findByCompanyId(tenantId, pageable)
+                : accountsReceivableRepository.findAll(pageable);
         return accounts.map(AccountsReceivableDTO::fromEntity);
     }
     
@@ -67,10 +70,24 @@ public class AccountsReceivableService {
     @Transactional(readOnly = true)
     public List<AccountsReceivableDTO> getAllAccountsReceivable() {
         log.info("Buscando todas as contas a receber");
-        List<AccountsReceivable> accounts = accountsReceivableRepository.findAll();
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        List<AccountsReceivable> accounts = (tenantId != null)
+                ? accountsReceivableRepository.findByCompanyId(tenantId)
+                : accountsReceivableRepository.findAll();
         return accounts.stream()
                 .map(AccountsReceivableDTO::fromEntity)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Buscar contas a receber com múltiplos filtros e isolamento de tenant
+     */
+    @Transactional(readOnly = true)
+    public Page<AccountsReceivableDTO> findByFilters(UUID clientId, ReceivableStatus status, LocalDate startDate, LocalDate endDate, String searchTerm, Pageable pageable) {
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        Page<AccountsReceivable> accounts = accountsReceivableRepository.findByFilters(
+                tenantId, clientId, status, startDate, endDate, searchTerm, pageable);
+        return accounts.map(AccountsReceivableDTO::fromEntity);
     }
     
     /**
@@ -81,6 +98,10 @@ public class AccountsReceivableService {
         log.info("Buscando conta a receber por ID: {}", id);
         AccountsReceivable account = accountsReceivableRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Conta a receber não encontrada com ID: " + id));
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (tenantId != null && account.getCompanyId() != null && !tenantId.equals(account.getCompanyId())) {
+            throw new ResourceNotFoundException("Conta a receber não encontrada com ID: " + id);
+        }
         return AccountsReceivableDTO.fromEntity(account);
     }
     
@@ -151,6 +172,14 @@ public class AccountsReceivableService {
         // Definir centro de custo se fornecido
         account.setCentroCusto(dto.getCentroCusto());
         
+        // Atribuir companyId do tenant atual
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (tenantId != null) {
+            account.setCompanyId(tenantId);
+        } else if (dto.getCompanyId() != null) {
+            account.setCompanyId(dto.getCompanyId());
+        }
+        
         // Calcular dias em atraso
         account.calculateOverdueDays();
         
@@ -170,6 +199,11 @@ public class AccountsReceivableService {
         // Buscar conta existente
         AccountsReceivable account = accountsReceivableRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Conta a receber não encontrada com ID: " + id));
+        
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (tenantId != null && account.getCompanyId() != null && !tenantId.equals(account.getCompanyId())) {
+            throw new ResourceNotFoundException("Conta a receber não encontrada com ID: " + id);
+        }
         
         // Buscar cliente se foi alterado
         if (!account.getClient().getId().equals(dto.getClientId())) {
@@ -258,12 +292,16 @@ public class AccountsReceivableService {
     public void deleteAccountsReceivable(UUID id) {
         log.info("Excluindo conta a receber: {}", id);
         
-        if (!accountsReceivableRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Conta a receber nÃ£o encontrada com ID: " + id);
+        AccountsReceivable account = accountsReceivableRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Conta a receber não encontrada com ID: " + id));
+        
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (tenantId != null && account.getCompanyId() != null && !tenantId.equals(account.getCompanyId())) {
+            throw new ResourceNotFoundException("Conta a receber não encontrada com ID: " + id);
         }
         
         accountsReceivableRepository.deleteById(id);
-        log.info("Conta a receber excluÃ­da com sucesso: {}", id);
+        log.info("Conta a receber excluída com sucesso: {}", id);
     }
     
     /**

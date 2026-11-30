@@ -2,6 +2,7 @@ package com.z7design.fleet_manager.repository;
 
 import com.z7design.fleet_manager.model.AccountsReceivable;
 import com.z7design.fleet_manager.model.enums.ReceivableStatus;
+import com.z7design.fleet_manager.tenant.TenantContext;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +16,30 @@ import java.util.UUID;
 
 @Repository
 public interface AccountsReceivableRepository extends JpaRepository<AccountsReceivable, UUID> {
+    
+    // Buscar por tenant (companyId)
+    List<AccountsReceivable> findByCompanyId(UUID companyId);
+    Page<AccountsReceivable> findByCompanyId(UUID companyId, Pageable pageable);
+    List<AccountsReceivable> findByCompanyIdAndStatus(UUID companyId, ReceivableStatus status);
+    Page<AccountsReceivable> findByCompanyIdAndStatus(UUID companyId, ReceivableStatus status, Pageable pageable);
+
+    // Buscar com múltiplos filtros respeitando isolamento por tenant
+    @Query("SELECT ar FROM AccountsReceivable ar WHERE " +
+           "(CAST(:companyId AS uuid) IS NULL OR ar.companyId = :companyId) AND " +
+           "(:clientId IS NULL OR ar.client.id = :clientId) AND " +
+           "(:status IS NULL OR ar.status = :status) AND " +
+           "(:startDate IS NULL OR ar.dueDate >= :startDate) AND " +
+           "(:endDate IS NULL OR ar.dueDate <= :endDate) AND " +
+           "(:searchTerm IS NULL OR LOWER(ar.description) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR LOWER(ar.invoiceNumber) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
+    Page<AccountsReceivable> findByFilters(
+        @Param("companyId") UUID companyId,
+        @Param("clientId") UUID clientId,
+        @Param("status") ReceivableStatus status,
+        @Param("startDate") LocalDate startDate,
+        @Param("endDate") LocalDate endDate,
+        @Param("searchTerm") String searchTerm,
+        Pageable pageable
+    );
     
     // Buscar por cliente
     List<AccountsReceivable> findByClientId(UUID clientId);
@@ -73,19 +98,35 @@ public interface AccountsReceivableRepository extends JpaRepository<AccountsRece
     Page<AccountsReceivable> findAllOrderByDueDate(Pageable pageable);
     
     // Contar contas por status
-    @Query("SELECT COUNT(ar) FROM AccountsReceivable ar WHERE ar.status = :status")
-    Long countByStatus(@Param("status") ReceivableStatus status);
+    @Query("SELECT COUNT(ar) FROM AccountsReceivable ar WHERE (CAST(:companyId AS uuid) IS NULL OR ar.companyId = :companyId) AND ar.status = :status")
+    Long countByStatusScoped(@Param("companyId") UUID companyId, @Param("status") ReceivableStatus status);
+
+    default Long countByStatus(ReceivableStatus status) {
+        return countByStatusScoped(TenantContext.get(), status);
+    }
     
     // Contar contas vencidas
-    @Query("SELECT COUNT(ar) FROM AccountsReceivable ar WHERE ar.dueDate < :currentDate AND ar.status != 'PAID'")
-    Long countOverdueAccounts(@Param("currentDate") LocalDate currentDate);
+    @Query("SELECT COUNT(ar) FROM AccountsReceivable ar WHERE (CAST(:companyId AS uuid) IS NULL OR ar.companyId = :companyId) AND ar.dueDate < :currentDate AND ar.status != 'PAID'")
+    Long countOverdueAccountsScoped(@Param("companyId") UUID companyId, @Param("currentDate") LocalDate currentDate);
+
+    default Long countOverdueAccounts(LocalDate currentDate) {
+        return countOverdueAccountsScoped(TenantContext.get(), currentDate);
+    }
     
     // Somar valores por status
-    @Query("SELECT SUM(ar.amount) FROM AccountsReceivable ar WHERE ar.status = :status")
-    Double sumAmountByStatus(@Param("status") ReceivableStatus status);
+    @Query("SELECT SUM(ar.amount) FROM AccountsReceivable ar WHERE (CAST(:companyId AS uuid) IS NULL OR ar.companyId = :companyId) AND ar.status = :status")
+    Double sumAmountByStatusScoped(@Param("companyId") UUID companyId, @Param("status") ReceivableStatus status);
+
+    default Double sumAmountByStatus(ReceivableStatus status) {
+        return sumAmountByStatusScoped(TenantContext.get(), status);
+    }
     
     // Somar valores pendentes
-    @Query("SELECT SUM(ar.amount - ar.amountPaid) FROM AccountsReceivable ar WHERE ar.status IN ('PENDING', 'OVERDUE')")
-    Double sumPendingAmount();
+    @Query("SELECT SUM(ar.amount - ar.amountPaid) FROM AccountsReceivable ar WHERE (CAST(:companyId AS uuid) IS NULL OR ar.companyId = :companyId) AND ar.status IN ('PENDING', 'OVERDUE')")
+    Double sumPendingAmountScoped(@Param("companyId") UUID companyId);
+
+    default Double sumPendingAmount() {
+        return sumPendingAmountScoped(TenantContext.get());
+    }
 }
 

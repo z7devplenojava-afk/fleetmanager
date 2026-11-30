@@ -39,15 +39,23 @@ public class AccountsReceivableController {
     private final PaymentReportService paymentReportService;
     
     @GetMapping
-    @Operation(summary = "Listar todas as contas a receber", description = "Retorna uma lista paginada de todas as contas a receber")
+    @Operation(summary = "Listar todas as contas a receber", description = "Retorna uma lista paginada de todas as contas a receber com filtros opcionais")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Lista de contas a receber retornada com sucesso"),
             @ApiResponse(responseCode = "403", description = "Acesso negado")
     })
     public ResponseEntity<Page<AccountsReceivableDTO>> getAll(
-            @Parameter(description = "ParÃ¢metros de paginaÃ§Ã£o") Pageable pageable) {
-        log.info("GET /api/accounts-receivable - Buscando todas as contas a receber");
-        return ResponseEntity.ok(accountsReceivableService.getAllAccountsReceivable(pageable));
+            @RequestParam(value = "clientId", required = false) UUID clientId,
+            @RequestParam(value = "status", required = false) ReceivableStatus status,
+            @RequestParam(value = "startDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(value = "endDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(value = "searchTerm", required = false) String searchTerm,
+            @Parameter(description = "Parâmetros de paginação") Pageable pageable) {
+        log.info("GET /api/accounts-receivable - Buscando contas a receber com filtros (clientId={}, status={}, searchTerm={})", clientId, status, searchTerm);
+        if (pageable == null || pageable.isUnpaged() || pageable.getPageSize() <= 0) {
+            pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+        }
+        return ResponseEntity.ok(accountsReceivableService.findByFilters(clientId, status, startDate, endDate, searchTerm, pageable));
     }
     
     @GetMapping("/all")

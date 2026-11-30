@@ -64,6 +64,8 @@ public class AccountsReceivableDTO {
     
     private String notes;
     
+    private UUID companyId;
+
     private UUID unitId;
     
     private String centroCusto;
@@ -122,6 +124,7 @@ public class AccountsReceivableDTO {
         this.lateFee = entity.getLateFee();
         this.latePenalty = entity.getLatePenalty();
         this.notes = entity.getNotes();
+        this.companyId = entity.getCompanyId();
         this.unitId = entity.getUnit() != null ? entity.getUnit().getId() : null;
         this.centroCusto = entity.getCentroCusto();
 
@@ -303,6 +306,9 @@ public class AccountsReceivableDTO {
 
     public String getDadosBancarios() { return dadosBancarios; }
     public void setDadosBancarios(String dadosBancarios) { this.dadosBancarios = dadosBancarios; }
+
+    public UUID getCompanyId() { return companyId; }
+    public void setCompanyId(UUID companyId) { this.companyId = companyId; }
     
     // Static factory method
     public static AccountsReceivableDTO fromEntity(AccountsReceivable entity) {

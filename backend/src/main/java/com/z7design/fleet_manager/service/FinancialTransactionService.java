@@ -2,6 +2,8 @@ package com.z7design.fleet_manager.service;
 
 import com.z7design.fleet_manager.model.FinancialTransaction;
 import com.z7design.fleet_manager.repository.FinancialTransactionRepository;
+import com.z7design.fleet_manager.tenant.TenantContext;
+import com.z7design.fleet_manager.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,20 +19,37 @@ public class FinancialTransactionService {
     private final FinancialTransactionRepository repository;
 
     public List<FinancialTransaction> findAll() {
-        return repository.findAllWithSupplier();
+        UUID tenantId = TenantContext.get();
+        return repository.findAllWithSupplierScoped(tenantId);
     }
 
     public Optional<FinancialTransaction> findById(UUID id) {
         FinancialTransaction entity = repository.findByIdWithUnit(id);
-        return Optional.ofNullable(entity);
+        if (entity == null) {
+            return Optional.empty();
+        }
+        UUID tenantId = TenantContext.get();
+        if (tenantId != null && entity.getCompanyId() != null && !tenantId.equals(entity.getCompanyId())) {
+            return Optional.empty();
+        }
+        return Optional.of(entity);
     }
 
     public FinancialTransaction save(FinancialTransaction transaction) {
         // Validar se a unidade existe
         if (transaction.getUnit() == null || transaction.getUnit().getId() == null) {
-            throw new IllegalArgumentException("Unidade Ã© obrigatÃ³ria para transaÃ§Ãµes financeiras");
+            throw new IllegalArgumentException("Unidade é obrigatória para transações financeiras");
         }
-        // Valor padrÃ£o para status
+        // Atribuir companyId do tenant atual
+        if (transaction.getCompanyId() == null) {
+            UUID tenantId = TenantContext.get();
+            if (tenantId != null) {
+                transaction.setCompanyId(tenantId);
+            } else if (transaction.getUnit().getCompanyId() != null) {
+                transaction.setCompanyId(transaction.getUnit().getCompanyId());
+            }
+        }
+        // Valor padrão para status
         if (transaction.getStatus() == null || transaction.getStatus().isBlank()) {
             transaction.setStatus("PENDING");
         }
@@ -38,7 +57,7 @@ public class FinancialTransactionService {
     }
 
     public void deleteById(UUID id) {
-        repository.deleteById(id);
+        findById(id).ifPresent(tx -> repository.deleteById(tx.getId()));
     }
 
     public List<FinancialTransaction> findByType(String type) {

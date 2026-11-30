@@ -15,6 +15,17 @@ public interface FinancialTransactionRepository extends JpaRepository<FinancialT
     // Buscar por unidade
     List<FinancialTransaction> findByUnitId(UUID unitId);
     
+    // Buscar por tenant (companyId)
+    List<FinancialTransaction> findByCompanyId(UUID companyId);
+    List<FinancialTransaction> findByCompanyIdAndType(UUID companyId, String type);
+    List<FinancialTransaction> findByCompanyIdAndStatus(UUID companyId, String status);
+    List<FinancialTransaction> findByCompanyIdAndCategory(UUID companyId, String category);
+    List<FinancialTransaction> findByCompanyIdAndDate(UUID companyId, LocalDate date);
+    List<FinancialTransaction> findByCompanyIdAndDateBetween(UUID companyId, LocalDate startDate, LocalDate endDate);
+
+    @Query("SELECT ft FROM FinancialTransaction ft LEFT JOIN FETCH ft.supplier LEFT JOIN FETCH ft.unit WHERE (CAST(:companyId AS uuid) IS NULL OR ft.companyId = :companyId)")
+    List<FinancialTransaction> findAllWithSupplierScoped(@Param("companyId") UUID companyId);
+    
     // Buscar por unidade e tipo
     List<FinancialTransaction> findByUnitIdAndType(UUID unitId, String type);
     

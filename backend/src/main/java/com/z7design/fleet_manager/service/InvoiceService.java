@@ -46,35 +46,63 @@ public class InvoiceService {
     
     @Transactional(readOnly = true)
     public List<Invoice> findAll() {
+        UUID companyId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (companyId != null) {
+            return invoiceRepository.findByCompanyId(companyId);
+        }
         return invoiceRepository.findAll();
     }
     
     @Transactional(readOnly = true)
     public Page<Invoice> findAll(Pageable pageable) {
+        UUID companyId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (companyId != null) {
+            return invoiceRepository.findByCompanyId(companyId, pageable);
+        }
         return invoiceRepository.findAll(pageable);
     }
     
     public Optional<Invoice> findById(UUID id) {
         Optional<Invoice> withRel = invoiceRepository.findByIdWithRelations(id);
-        if (withRel.isPresent()) {
-            return withRel;
+        Optional<Invoice> result = withRel.isPresent() ? withRel : invoiceRepository.findById(id);
+        UUID companyId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (result.isPresent() && companyId != null && result.get().getCompanyId() != null) {
+            if (!companyId.equals(result.get().getCompanyId())) {
+                return Optional.empty();
+            }
         }
-        return invoiceRepository.findById(id);
+        return result;
     }
     
     public List<Invoice> findByStatus(ExpenseStatus status) {
+        UUID companyId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (companyId != null) {
+            return invoiceRepository.findByCompanyIdAndStatus(companyId, status);
+        }
         return invoiceRepository.findByStatus(status);
     }
     
     public Page<Invoice> findByStatus(ExpenseStatus status, Pageable pageable) {
+        UUID companyId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (companyId != null) {
+            return invoiceRepository.findByCompanyIdAndStatus(companyId, status, pageable);
+        }
         return invoiceRepository.findByStatus(status, pageable);
     }
     
     public List<Invoice> findByType(ExpenseType type) {
+        UUID companyId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (companyId != null) {
+            return invoiceRepository.findByCompanyIdAndType(companyId, type);
+        }
         return invoiceRepository.findByType(type);
     }
     
     public Page<Invoice> findByType(ExpenseType type, Pageable pageable) {
+        UUID companyId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (companyId != null) {
+            return invoiceRepository.findByCompanyIdAndType(companyId, type, pageable);
+        }
         return invoiceRepository.findByType(type, pageable);
     }
     
@@ -159,11 +187,9 @@ public class InvoiceService {
     }
     
     public Invoice save(Invoice invoice) {
-        if (invoice.getCompanyId() == null) {
-            UUID currentTenant = com.z7design.fleet_manager.tenant.TenantContext.get();
-            if (currentTenant != null) {
-                invoice.setCompanyId(currentTenant);
-            }
+        UUID currentTenant = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (currentTenant != null) {
+            invoice.setCompanyId(currentTenant);
         }
 
         // Garantir unidade válida: se não vier no DTO, usar a primeira unidade existente ou criar unidade padrão
@@ -302,11 +328,11 @@ public class InvoiceService {
     }
     
     public void deleteById(UUID id) {
-        invoiceRepository.deleteById(id);
+        findById(id).ifPresent(inv -> invoiceRepository.deleteById(inv.getId()));
     }
     
     public Invoice updateStatus(UUID id, ExpenseStatus status) {
-        return invoiceRepository.findById(id)
+        return findById(id)
                 .map(invoice -> {
                     invoice.setStatus(status);
                     if (status == ExpenseStatus.PAGA && invoice.getPaymentDate() == null) {
@@ -314,11 +340,11 @@ public class InvoiceService {
                     }
                     return invoiceRepository.save(invoice);
                 })
-                .orElseThrow(() -> new RuntimeException("Fatura nÃ£o encontrada"));
+                .orElseThrow(() -> new com.z7design.fleet_manager.exception.ResourceNotFoundException("Fatura não encontrada com ID: " + id));
     }
     
     public Invoice attachComprovanteAndPay(UUID id, String comprovanteUrl, LocalDate paymentDate, BigDecimal paidAmount) {
-        return invoiceRepository.findById(id)
+        return findById(id)
                 .map(invoice -> {
                     invoice.setStatus(ExpenseStatus.PAGA);
                     invoice.setPaymentDate(paymentDate != null ? paymentDate : LocalDate.now());

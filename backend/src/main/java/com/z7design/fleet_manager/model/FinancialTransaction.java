@@ -7,6 +7,8 @@ import lombok.AllArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import org.hibernate.annotations.Filter;
+import com.z7design.fleet_manager.tenant.TenantAware;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -17,11 +19,19 @@ import java.util.UUID;
 @AllArgsConstructor
 @Entity
 @Table(name = "financial_transactions")
+@Filter(name = "tenantFilter", condition = "company_id = :companyId")
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
-public class FinancialTransaction {
+public class FinancialTransaction implements TenantAware {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+
+    @Column(name = "company_id")
+    private UUID companyId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "company_id", insertable = false, updatable = false)
+    private Company company;
 
     @Column(nullable = false)
     private String type; // INCOME ou EXPENSE

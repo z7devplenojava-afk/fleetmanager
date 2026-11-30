@@ -49,19 +49,31 @@ public class InvoiceController {
     private final com.z7design.fleet_manager.repository.SupplierRepository supplierRepository;
     
     @GetMapping
-    @Operation(summary = "Listar todas as faturas", description = "Retorna uma lista paginada de todas as faturas")
+    @Operation(summary = "Listar todas as faturas", description = "Retorna uma lista paginada de todas as faturas com filtros opcionais")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Lista de faturas retornada com sucesso"),
             @ApiResponse(responseCode = "403", description = "Acesso negado")
     })
     public ResponseEntity<Page<InvoiceDTO>> getAll(
-            @Parameter(description = "ParÃ¢metros de paginaÃ§Ã£o") Pageable pageable) {
+            @RequestParam(value = "status", required = false) ExpenseStatus status,
+            @RequestParam(value = "type", required = false) ExpenseType type,
+            @RequestParam(value = "supplierId", required = false) java.util.UUID supplierId,
+            @RequestParam(value = "clientId", required = false) java.util.UUID clientId,
+            @RequestParam(value = "unitId", required = false) UUID unitId,
+            @RequestParam(value = "category", required = false) String category,
+            @RequestParam(value = "description", required = false) String description,
+            @RequestParam(value = "searchTerm", required = false) String searchTerm,
+            @RequestParam(value = "startDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(value = "endDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @Parameter(description = "Parâmetros de paginação") Pageable pageable) {
         try {
             // Corrigir chamadas sem page/size: definir defaults seguros
             if (pageable == null || pageable.isUnpaged() || pageable.getPageSize() <= 0) {
                 pageable = org.springframework.data.domain.PageRequest.of(0, 20);
             }
-            Page<Invoice> invoices = invoiceService.findAll(pageable);
+            String search = (searchTerm != null && !searchTerm.isBlank()) ? searchTerm : description;
+            Page<Invoice> invoices = invoiceService.findByAdvancedFilters(
+                    status, type, supplierId, clientId, unitId, category, search, startDate, endDate, pageable);
             Page<InvoiceDTO> dtos = invoices.map(InvoiceDTO::fromEntity);
             return ResponseEntity.ok(dtos);
         } catch (Exception e) {

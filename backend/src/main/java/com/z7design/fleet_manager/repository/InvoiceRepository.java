@@ -27,6 +27,11 @@ public interface InvoiceRepository extends JpaRepository<Invoice, java.util.UUID
     
     // Buscar por companyId
     List<Invoice> findByCompanyId(UUID companyId);
+    Page<Invoice> findByCompanyId(UUID companyId, Pageable pageable);
+    List<Invoice> findByCompanyIdAndStatus(UUID companyId, ExpenseStatus status);
+    Page<Invoice> findByCompanyIdAndStatus(UUID companyId, ExpenseStatus status, Pageable pageable);
+    List<Invoice> findByCompanyIdAndType(UUID companyId, ExpenseType type);
+    Page<Invoice> findByCompanyIdAndType(UUID companyId, ExpenseType type, Pageable pageable);
     
     // Buscar por tipo
     List<Invoice> findByType(ExpenseType type);
@@ -86,28 +91,52 @@ public interface InvoiceRepository extends JpaRepository<Invoice, java.util.UUID
     List<Invoice> findByBarcode(String barcode);
     
     // Buscar faturas vencidas
-    @Query("SELECT i FROM Invoice i WHERE i.dueDate < :date AND i.status NOT IN ('PAGA', 'CANCELADA')")
-    List<Invoice> findOverdueInvoices(@Param("date") LocalDate date);
+    @Query("SELECT i FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.dueDate < :date AND i.status NOT IN ('PAGA', 'CANCELADA')")
+    List<Invoice> findOverdueInvoicesScoped(@Param("companyId") UUID companyId, @Param("date") LocalDate date);
+
+    default List<Invoice> findOverdueInvoices(LocalDate date) {
+        return findOverdueInvoicesScoped(TenantContext.get(), date);
+    }
     
     // Buscar faturas vencidas por unidade
-    @Query("SELECT i FROM Invoice i WHERE i.unit.id = :unitId AND i.dueDate < :date AND i.status NOT IN ('PAGA', 'CANCELADA')")
-    List<Invoice> findOverdueInvoicesByUnit(@Param("unitId") UUID unitId, @Param("date") LocalDate date);
+    @Query("SELECT i FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId AND i.dueDate < :date AND i.status NOT IN ('PAGA', 'CANCELADA')")
+    List<Invoice> findOverdueInvoicesByUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId, @Param("date") LocalDate date);
+
+    default List<Invoice> findOverdueInvoicesByUnit(UUID unitId, LocalDate date) {
+        return findOverdueInvoicesByUnitScoped(TenantContext.get(), unitId, date);
+    }
     
     // Buscar faturas vencendo em breve
-    @Query("SELECT i FROM Invoice i WHERE i.dueDate BETWEEN :startDate AND :endDate AND i.status NOT IN ('PAGA', 'CANCELADA')")
-    List<Invoice> findInvoicesDueSoon(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+    @Query("SELECT i FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.dueDate BETWEEN :startDate AND :endDate AND i.status NOT IN ('PAGA', 'CANCELADA')")
+    List<Invoice> findInvoicesDueSoonScoped(@Param("companyId") UUID companyId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    default List<Invoice> findInvoicesDueSoon(LocalDate startDate, LocalDate endDate) {
+        return findInvoicesDueSoonScoped(TenantContext.get(), startDate, endDate);
+    }
     
     // Buscar faturas vencendo em breve por unidade
-    @Query("SELECT i FROM Invoice i WHERE i.unit.id = :unitId AND i.dueDate BETWEEN :startDate AND :endDate AND i.status NOT IN ('PAGA', 'CANCELADA')")
-    List<Invoice> findInvoicesDueSoonByUnit(@Param("unitId") UUID unitId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+    @Query("SELECT i FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId AND i.dueDate BETWEEN :startDate AND :endDate AND i.status NOT IN ('PAGA', 'CANCELADA')")
+    List<Invoice> findInvoicesDueSoonByUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    default List<Invoice> findInvoicesDueSoonByUnit(UUID unitId, LocalDate startDate, LocalDate endDate) {
+        return findInvoicesDueSoonByUnitScoped(TenantContext.get(), unitId, startDate, endDate);
+    }
     
-    // Buscar faturas pagas em um perÃ­odo
-    @Query("SELECT i FROM Invoice i WHERE i.paymentDate BETWEEN :startDate AND :endDate AND i.status = 'PAGA'")
-    List<Invoice> findPaidInvoicesInPeriod(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+    // Buscar faturas pagas em um período
+    @Query("SELECT i FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.paymentDate BETWEEN :startDate AND :endDate AND i.status = 'PAGA'")
+    List<Invoice> findPaidInvoicesInPeriodScoped(@Param("companyId") UUID companyId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    default List<Invoice> findPaidInvoicesInPeriod(LocalDate startDate, LocalDate endDate) {
+        return findPaidInvoicesInPeriodScoped(TenantContext.get(), startDate, endDate);
+    }
     
-    // Buscar faturas pagas em um perÃ­odo por unidade
-    @Query("SELECT i FROM Invoice i WHERE i.unit.id = :unitId AND i.paymentDate BETWEEN :startDate AND :endDate AND i.status = 'PAGA'")
-    List<Invoice> findPaidInvoicesInPeriodByUnit(@Param("unitId") UUID unitId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+    // Buscar faturas pagas em um período por unidade
+    @Query("SELECT i FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId AND i.paymentDate BETWEEN :startDate AND :endDate AND i.status = 'PAGA'")
+    List<Invoice> findPaidInvoicesInPeriodByUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    default List<Invoice> findPaidInvoicesInPeriodByUnit(UUID unitId, LocalDate startDate, LocalDate endDate) {
+        return findPaidInvoicesInPeriodByUnitScoped(TenantContext.get(), unitId, startDate, endDate);
+    }
     
     // Buscar por categoria e unidade
     List<Invoice> findByCategoryAndUnitId(String category, UUID unitId);
@@ -146,18 +175,20 @@ public interface InvoiceRepository extends JpaRepository<Invoice, java.util.UUID
     List<Invoice> findByUnitIdInAndDueDateBetween(List<UUID> unitIds, LocalDate startDate, LocalDate endDate);
     Page<Invoice> findByUnitIdInAndDueDateBetween(List<UUID> unitIds, LocalDate startDate, LocalDate endDate, Pageable pageable);
     
-    // Busca avanÃ§ada com mÃºltiplos filtros
+    // Busca avançada com múltiplos filtros
     @Query("SELECT i FROM Invoice i WHERE " +
+           "(CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND " +
            "(:status IS NULL OR i.status = :status) AND " +
            "(:type IS NULL OR i.type = :type) AND " +
            "(:supplierId IS NULL OR i.supplier.id = :supplierId) AND " +
            "(:clientId IS NULL OR i.client.id = :clientId) AND " +
            "(:unitId IS NULL OR i.unit.id = :unitId) AND " +
            "(:category IS NULL OR i.category = :category) AND " +
-           "(:description IS NULL OR i.description LIKE %:description%) AND " +
+           "(:description IS NULL OR LOWER(i.description) LIKE LOWER(CONCAT('%', :description, '%')) OR LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :description, '%'))) AND " +
            "(:startDate IS NULL OR i.dueDate >= :startDate) AND " +
            "(:endDate IS NULL OR i.dueDate <= :endDate)")
-    Page<Invoice> findByAdvancedFilters(
+    Page<Invoice> findByAdvancedFiltersScoped(
+        @Param("companyId") UUID companyId,
         @Param("status") ExpenseStatus status,
         @Param("type") ExpenseType type,
         @Param("supplierId") java.util.UUID supplierId,
@@ -169,78 +200,165 @@ public interface InvoiceRepository extends JpaRepository<Invoice, java.util.UUID
         @Param("endDate") LocalDate endDate,
         Pageable pageable
     );
+
+    default Page<Invoice> findByAdvancedFilters(
+        ExpenseStatus status,
+        ExpenseType type,
+        java.util.UUID supplierId,
+        java.util.UUID clientId,
+        UUID unitId,
+        String category,
+        String description,
+        LocalDate startDate,
+        LocalDate endDate,
+        Pageable pageable
+    ) {
+        return findByAdvancedFiltersScoped(TenantContext.get(), status, type, supplierId, clientId, unitId, category, description, startDate, endDate, pageable);
+    }
     
     // Calcular valor total por status
-    @Query("SELECT i.status, SUM(i.amount) FROM Invoice i GROUP BY i.status")
-    List<Object[]> sumAmountByStatus();
+    @Query("SELECT i.status, SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) GROUP BY i.status")
+    List<Object[]> sumAmountByStatusScoped(@Param("companyId") UUID companyId);
+
+    default List<Object[]> sumAmountByStatus() {
+        return sumAmountByStatusScoped(TenantContext.get());
+    }
     
     // Calcular valor total por status e unidade
-    @Query("SELECT i.status, SUM(i.amount) FROM Invoice i WHERE i.unit.id = :unitId GROUP BY i.status")
-    List<Object[]> sumAmountByStatusAndUnit(@Param("unitId") UUID unitId);
+    @Query("SELECT i.status, SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId GROUP BY i.status")
+    List<Object[]> sumAmountByStatusAndUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId);
+
+    default List<Object[]> sumAmountByStatusAndUnit(UUID unitId) {
+        return sumAmountByStatusAndUnitScoped(TenantContext.get(), unitId);
+    }
     
     // Calcular valor total por tipo
-    @Query("SELECT i.type, SUM(i.amount) FROM Invoice i GROUP BY i.type")
-    List<Object[]> sumAmountByType();
+    @Query("SELECT i.type, SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) GROUP BY i.type")
+    List<Object[]> sumAmountByTypeScoped(@Param("companyId") UUID companyId);
+
+    default List<Object[]> sumAmountByType() {
+        return sumAmountByTypeScoped(TenantContext.get());
+    }
     
     // Calcular valor total por tipo e unidade
-    @Query("SELECT i.type, SUM(i.amount) FROM Invoice i WHERE i.unit.id = :unitId GROUP BY i.type")
-    List<Object[]> sumAmountByTypeAndUnit(@Param("unitId") UUID unitId);
+    @Query("SELECT i.type, SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId GROUP BY i.type")
+    List<Object[]> sumAmountByTypeAndUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId);
+
+    default List<Object[]> sumAmountByTypeAndUnit(UUID unitId) {
+        return sumAmountByTypeAndUnitScoped(TenantContext.get(), unitId);
+    }
     
     // Calcular valor total por fornecedor
-    @Query("SELECT i.supplier.name, SUM(i.amount) FROM Invoice i WHERE i.supplier IS NOT NULL GROUP BY i.supplier.name")
-    List<Object[]> sumAmountBySupplier();
+    @Query("SELECT i.supplier.name, SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.supplier IS NOT NULL GROUP BY i.supplier.name")
+    List<Object[]> sumAmountBySupplierScoped(@Param("companyId") UUID companyId);
+
+    default List<Object[]> sumAmountBySupplier() {
+        return sumAmountBySupplierScoped(TenantContext.get());
+    }
     
     // Calcular valor total por fornecedor e unidade
-    @Query("SELECT i.supplier.name, SUM(i.amount) FROM Invoice i WHERE i.unit.id = :unitId AND i.supplier IS NOT NULL GROUP BY i.supplier.name")
-    List<Object[]> sumAmountBySupplierAndUnit(@Param("unitId") UUID unitId);
+    @Query("SELECT i.supplier.name, SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId AND i.supplier IS NOT NULL GROUP BY i.supplier.name")
+    List<Object[]> sumAmountBySupplierAndUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId);
+
+    default List<Object[]> sumAmountBySupplierAndUnit(UUID unitId) {
+        return sumAmountBySupplierAndUnitScoped(TenantContext.get(), unitId);
+    }
     
     // Calcular valor total por categoria
-    @Query("SELECT i.category, SUM(i.amount) FROM Invoice i WHERE i.category IS NOT NULL GROUP BY i.category")
-    List<Object[]> sumAmountByCategory();
+    @Query("SELECT i.category, SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.category IS NOT NULL GROUP BY i.category")
+    List<Object[]> sumAmountByCategoryScoped(@Param("companyId") UUID companyId);
+
+    default List<Object[]> sumAmountByCategory() {
+        return sumAmountByCategoryScoped(TenantContext.get());
+    }
     
     // Calcular valor total por categoria e unidade
-    @Query("SELECT i.category, SUM(i.amount) FROM Invoice i WHERE i.unit.id = :unitId AND i.category IS NOT NULL GROUP BY i.category")
-    List<Object[]> sumAmountByCategoryAndUnit(@Param("unitId") UUID unitId);
+    @Query("SELECT i.category, SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId AND i.category IS NOT NULL GROUP BY i.category")
+    List<Object[]> sumAmountByCategoryAndUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId);
+
+    default List<Object[]> sumAmountByCategoryAndUnit(UUID unitId) {
+        return sumAmountByCategoryAndUnitScoped(TenantContext.get(), unitId);
+    }
     
     // Contar faturas por status
-    @Query("SELECT i.status, COUNT(i) FROM Invoice i GROUP BY i.status")
-    List<Object[]> countByStatus();
+    @Query("SELECT i.status, COUNT(i) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) GROUP BY i.status")
+    List<Object[]> countByStatusScoped(@Param("companyId") UUID companyId);
+
+    default List<Object[]> countByStatus() {
+        return countByStatusScoped(TenantContext.get());
+    }
     
     // Contar faturas por status e unidade
-    @Query("SELECT i.status, COUNT(i) FROM Invoice i WHERE i.unit.id = :unitId GROUP BY i.status")
-    List<Object[]> countByStatusAndUnit(@Param("unitId") UUID unitId);
+    @Query("SELECT i.status, COUNT(i) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId GROUP BY i.status")
+    List<Object[]> countByStatusAndUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId);
+
+    default List<Object[]> countByStatusAndUnit(UUID unitId) {
+        return countByStatusAndUnitScoped(TenantContext.get(), unitId);
+    }
     
     // Contar faturas por tipo
-    @Query("SELECT i.type, COUNT(i) FROM Invoice i GROUP BY i.type")
-    List<Object[]> countByType();
+    @Query("SELECT i.type, COUNT(i) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) GROUP BY i.type")
+    List<Object[]> countByTypeScoped(@Param("companyId") UUID companyId);
+
+    default List<Object[]> countByType() {
+        return countByTypeScoped(TenantContext.get());
+    }
     
     // Contar faturas por tipo e unidade
-    @Query("SELECT i.type, COUNT(i) FROM Invoice i WHERE i.unit.id = :unitId GROUP BY i.type")
-    List<Object[]> countByTypeAndUnit(@Param("unitId") UUID unitId);
+    @Query("SELECT i.type, COUNT(i) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId GROUP BY i.type")
+    List<Object[]> countByTypeAndUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId);
+
+    default List<Object[]> countByTypeAndUnit(UUID unitId) {
+        return countByTypeAndUnitScoped(TenantContext.get(), unitId);
+    }
     
-    // Valor total de faturas pagas em um perÃ­odo
-    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE i.paymentDate BETWEEN :startDate AND :endDate AND i.status = 'PAGA'")
-    BigDecimal getTotalPaidInPeriod(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+    // Valor total de faturas pagas em um período
+    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.paymentDate BETWEEN :startDate AND :endDate AND i.status = 'PAGA'")
+    BigDecimal getTotalPaidInPeriodScoped(@Param("companyId") UUID companyId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    default BigDecimal getTotalPaidInPeriod(LocalDate startDate, LocalDate endDate) {
+        return getTotalPaidInPeriodScoped(TenantContext.get(), startDate, endDate);
+    }
     
-    // Valor total de faturas pagas em um perÃ­odo por unidade
-    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE i.unit.id = :unitId AND i.paymentDate BETWEEN :startDate AND :endDate AND i.status = 'PAGA'")
-    BigDecimal getTotalPaidInPeriodByUnit(@Param("unitId") UUID unitId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+    // Valor total de faturas pagas em um período por unidade
+    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId AND i.paymentDate BETWEEN :startDate AND :endDate AND i.status = 'PAGA'")
+    BigDecimal getTotalPaidInPeriodByUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    default BigDecimal getTotalPaidInPeriodByUnit(UUID unitId, LocalDate startDate, LocalDate endDate) {
+        return getTotalPaidInPeriodByUnitScoped(TenantContext.get(), unitId, startDate, endDate);
+    }
     
     // Valor total de faturas pendentes
-    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE i.status = 'PENDENTE'")
-    BigDecimal getTotalPending();
+    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.status = 'PENDENTE'")
+    BigDecimal getTotalPendingScoped(@Param("companyId") UUID companyId);
+
+    default BigDecimal getTotalPending() {
+        return getTotalPendingScoped(TenantContext.get());
+    }
     
     // Valor total de faturas pendentes por unidade
-    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE i.unit.id = :unitId AND i.status = 'PENDENTE'")
-    BigDecimal getTotalPendingByUnit(@Param("unitId") UUID unitId);
+    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId AND i.status = 'PENDENTE'")
+    BigDecimal getTotalPendingByUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId);
+
+    default BigDecimal getTotalPendingByUnit(UUID unitId) {
+        return getTotalPendingByUnitScoped(TenantContext.get(), unitId);
+    }
     
     // Valor total de faturas vencidas
-    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE i.dueDate < :date AND i.status NOT IN ('PAGA', 'CANCELADA')")
-    BigDecimal getTotalOverdue(@Param("date") LocalDate date);
+    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.dueDate < :date AND i.status NOT IN ('PAGA', 'CANCELADA')")
+    BigDecimal getTotalOverdueScoped(@Param("companyId") UUID companyId, @Param("date") LocalDate date);
+
+    default BigDecimal getTotalOverdue(LocalDate date) {
+        return getTotalOverdueScoped(TenantContext.get(), date);
+    }
     
     // Valor total de faturas vencidas por unidade
-    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE i.unit.id = :unitId AND i.dueDate < :date AND i.status NOT IN ('PAGA', 'CANCELADA')")
-    BigDecimal getTotalOverdueByUnit(@Param("unitId") UUID unitId, @Param("date") LocalDate date);
+    @Query("SELECT SUM(i.amount) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.unit.id = :unitId AND i.dueDate < :date AND i.status NOT IN ('PAGA', 'CANCELADA')")
+    BigDecimal getTotalOverdueByUnitScoped(@Param("companyId") UUID companyId, @Param("unitId") UUID unitId, @Param("date") LocalDate date);
+
+    default BigDecimal getTotalOverdueByUnit(UUID unitId, LocalDate date) {
+        return getTotalOverdueByUnitScoped(TenantContext.get(), unitId, date);
+    }
 
     // Nota: manter assinaturas herdadas; o EntityGraph nÃ£o altera nullability
     @Override
@@ -254,23 +372,41 @@ public interface InvoiceRepository extends JpaRepository<Invoice, java.util.UUID
     // ---- Centros de Custo ----
     long countByCentroCusto(String centroCusto);
 
-    @Query("SELECT COALESCE(SUM(i.amount),0) FROM Invoice i WHERE (:centro IS NULL OR i.centroCusto = :centro) AND (:start IS NULL OR i.dueDate >= :start) AND (:end IS NULL OR i.dueDate <= :end)")
-    BigDecimal sumByCentroCustoAndPeriod(@Param("centro") String centro,
-                                         @Param("start") LocalDate start,
-                                         @Param("end") LocalDate end);
+    @Query("SELECT COALESCE(SUM(i.amount),0) FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND (:centro IS NULL OR i.centroCusto = :centro) AND (:start IS NULL OR i.dueDate >= :start) AND (:end IS NULL OR i.dueDate <= :end)")
+    BigDecimal sumByCentroCustoAndPeriodScoped(@Param("companyId") UUID companyId,
+                                               @Param("centro") String centro,
+                                               @Param("start") LocalDate start,
+                                               @Param("end") LocalDate end);
 
-    @Query("SELECT i FROM Invoice i WHERE (:centro IS NULL OR i.centroCusto = :centro) AND (:start IS NULL OR i.dueDate >= :start) AND (:end IS NULL OR i.dueDate <= :end)")
-    List<Invoice> findByCentroCustoAndPeriod(@Param("centro") String centro,
-                                             @Param("start") LocalDate start,
-                                             @Param("end") LocalDate end);
+    default BigDecimal sumByCentroCustoAndPeriod(String centro, LocalDate start, LocalDate end) {
+        return sumByCentroCustoAndPeriodScoped(TenantContext.get(), centro, start, end);
+    }
+
+    @Query("SELECT i FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND (:centro IS NULL OR i.centroCusto = :centro) AND (:start IS NULL OR i.dueDate >= :start) AND (:end IS NULL OR i.dueDate <= :end)")
+    List<Invoice> findByCentroCustoAndPeriodScoped(@Param("companyId") UUID companyId,
+                                                   @Param("centro") String centro,
+                                                   @Param("start") LocalDate start,
+                                                   @Param("end") LocalDate end);
+
+    default List<Invoice> findByCentroCustoAndPeriod(String centro, LocalDate start, LocalDate end) {
+        return findByCentroCustoAndPeriodScoped(TenantContext.get(), centro, start, end);
+    }
     
-    // Buscar categorias Ãºnicas
-    @Query("SELECT DISTINCT i.category FROM Invoice i WHERE i.category IS NOT NULL ORDER BY i.category")
-    List<String> findDistinctCategories();
+    // Buscar categorias únicas
+    @Query("SELECT DISTINCT i.category FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.category IS NOT NULL ORDER BY i.category")
+    List<String> findDistinctCategoriesScoped(@Param("companyId") UUID companyId);
+
+    default List<String> findDistinctCategories() {
+        return findDistinctCategoriesScoped(TenantContext.get());
+    }
     
-    // Buscar centros de custo Ãºnicos
-    @Query("SELECT DISTINCT i.centroCusto FROM Invoice i WHERE i.centroCusto IS NOT NULL ORDER BY i.centroCusto")
-    List<String> findDistinctCostCenters();
+    // Buscar centros de custo únicos
+    @Query("SELECT DISTINCT i.centroCusto FROM Invoice i WHERE (CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND i.centroCusto IS NOT NULL ORDER BY i.centroCusto")
+    List<String> findDistinctCostCentersScoped(@Param("companyId") UUID companyId);
+
+    default List<String> findDistinctCostCenters() {
+        return findDistinctCostCentersScoped(TenantContext.get());
+    }
     
     // Buscar centros de custo da tabela cost_centers
     @Query("SELECT cc.name FROM CostCenter cc WHERE cc.status = 'ACTIVE' ORDER BY cc.name")
