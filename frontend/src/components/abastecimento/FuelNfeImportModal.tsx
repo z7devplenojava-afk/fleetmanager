@@ -64,6 +64,18 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
         enabled: isOpen,
     });
 
+    // Se a NF já estiver carregada e o total de alocações estiver zerado, auto-aloca assim que os tanques estiverem disponíveis
+    React.useEffect(() => {
+        if (parsedData && tanks.length > 0 && totalLitersNota > 0 && allocations.length === 0) {
+            setAllocations([
+                {
+                    fuelTankId: tanks[0].id,
+                    liters: totalLitersNota,
+                },
+            ]);
+        }
+    }, [tanks, parsedData, totalLitersNota, allocations.length]);
+
     const resetState = () => {
         setParsedData(null);
         setAllocations([]);
@@ -85,13 +97,13 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
 
         setIsParsing(true);
         try {
-            const data = await stockNfeService.parseNfe(file);
+            const data: any = await stockNfeService.parseNfe(file);
             setParsedData(data);
 
-            const sName = data.supplierName || 'FORNECEDOR DE COMBUSTÍVEL';
+            const sName = data.supplierName || data.supplierTradeName || 'FORNECEDOR DE COMBUSTÍVEL';
             const sCnpj = data.supplierCnpj || '';
             const invNum = data.invoiceNumber || '';
-            const totalVal = data.totalAmount || 0;
+            const totalVal = data.totalInvoiceAmount ?? data.totalAmount ?? data.totalProductsAmount ?? 0;
 
             setSupplierName(sName);
             setSupplierCnpj(sCnpj);
@@ -99,19 +111,33 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
             setInvoiceNumber(invNum);
             setTotalInvoiceAmount(totalVal);
 
-            // Extrair itens de combustível (ex: Óleo Diesel, Gasolina, etc.)
+            // Filtrar apenas itens reais de combustível (desconsidera itens avulsos de 1L ou taxa de NF de valor 0 se houver item de combustível expressivo)
+            let rawItems = data.items || [];
+            let fuelItems = rawItems;
+            
+            // Se houver um item com quantidade expressiva (ex: > 100L ou descrição com Diesel/Gasolina/Etanol/Combustível/Óleo), filtra
+            const identifiedFuels = rawItems.filter((i: any) => {
+                const desc = (i.description || i.productDescription || '').toUpperCase();
+                return desc.includes('DIESEL') || desc.includes('GASOLINA') || desc.includes('ETANOL') || desc.includes('OLEO') || desc.includes('COMBUSTIVEL') || (i.quantity && i.quantity >= 50);
+            });
+            if (identifiedFuels.length > 0) {
+                fuelItems = identifiedFuels;
+            }
+
             let litersTotal = 0;
             let avgUnitPrice = 0;
-            if (data.items && data.items.length > 0) {
-                // Soma litros de todos os itens de combustível
-                litersTotal = data.items.reduce((acc: number, item: any) => acc + (item.quantity || 0), 0);
-                const firstWithPrice = data.items.find((i: any) => i.unitPrice > 0);
+            if (fuelItems.length > 0) {
+                litersTotal = fuelItems.reduce((acc: number, item: any) => acc + (item.quantity || 0), 0);
+                const firstWithPrice = fuelItems.find((i: any) => i.unitPrice > 0);
                 if (firstWithPrice) {
                     avgUnitPrice = firstWithPrice.unitPrice;
                 } else if (litersTotal > 0 && totalVal > 0) {
                     avgUnitPrice = totalVal / litersTotal;
                 }
+            } else if (rawItems.length > 0) {
+                litersTotal = rawItems.reduce((acc: number, item: any) => acc + (item.quantity || 0), 0);
             }
+
             setTotalLitersNota(litersTotal);
             setUnitPrice(avgUnitPrice);
 
@@ -120,6 +146,7 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                 const firstInst = data.installments[0];
                 if (firstInst.dueDate) setDueDate(firstInst.dueDate);
                 if (firstInst.linhaDigitavel) setBankSlipLine(firstInst.linhaDigitavel);
+                else if (firstInst.barcode) setBankSlipLine(firstInst.barcode);
             }
 
             // Sugestão padrão de alocação no primeiro tanque compatível ou existente
@@ -128,6 +155,13 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                     {
                         fuelTankId: tanks[0].id,
                         liters: litersTotal,
+                    },
+                ]);
+            } else if (tanks.length > 0) {
+                setAllocations([
+                    {
+                        fuelTankId: tanks[0].id,
+                        liters: 0,
                     },
                 ]);
             }
@@ -429,81 +463,94 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                                 </div>
 
                                 <div className="space-y-3">
-                                    {allocations.map((alloc, idx) => {
-                                        const tank = tanks.find((t) => t.id === alloc.fuelTankId);
-                                        const currentLiters = tank?.currentLevel || 0;
-                                        const cap = tank?.capacity || 0;
-                                        const allocated = Number(alloc.liters) || 0;
-                                        const newTotal = currentLiters + allocated;
-                                        const exceedsCapacity = cap > 0 && newTotal > cap;
-
-                                        return (
-                                            <div
-                                                key={idx}
-                                                className="p-3 bg-seguranca-black/50 rounded-lg border border-gray-700/60 flex flex-col md:flex-row items-center gap-3 text-xs"
+                                    {allocations.length === 0 ? (
+                                        <div className="p-4 bg-seguranca-black/40 rounded-lg border border-gray-700/60 text-center">
+                                            <p className="text-gray-300 text-xs mb-2">Nenhum tanque vinculado para alocação.</p>
+                                            <Button
+                                                size="sm"
+                                                onClick={addAllocationRow}
+                                                className="bg-blue-600 hover:bg-blue-700 text-white text-xs"
                                             >
-                                                <div className="flex-1 w-full space-y-1">
-                                                    <Label className="text-[11px] text-gray-400">Tanque de Destino</Label>
-                                                    <Select
-                                                        value={alloc.fuelTankId}
-                                                        onValueChange={(val) => updateAllocation(idx, 'fuelTankId', val)}
-                                                    >
-                                                        <SelectTrigger className="bg-seguranca-black border-gray-700 text-white">
-                                                            <SelectValue placeholder="Selecione o tanque" />
-                                                        </SelectTrigger>
-                                                        <SelectContent className="bg-seguranca-graphite border-gray-600 text-white">
-                                                            {tanks.map((t) => (
-                                                                <SelectItem key={t.id} value={t.id}>
-                                                                    {t.name} ({t.fuelType} - Garagem: {t.garageName || 'N/A'}) - Atual:{' '}
-                                                                    {t.currentLevel.toLocaleString()} L
-                                                                </SelectItem>
-                                                            ))}
-                                                        </SelectContent>
-                                                    </Select>
-                                                </div>
+                                                <Plus size={14} className="mr-1" /> Selecionar Tanque de Destino
+                                            </Button>
+                                        </div>
+                                    ) : (
+                                        allocations.map((alloc, idx) => {
+                                            const tank = tanks.find((t) => t.id === alloc.fuelTankId);
+                                            const currentLiters = tank?.currentLevel || 0;
+                                            const cap = tank?.capacity || 0;
+                                            const allocated = Number(alloc.liters) || 0;
+                                            const newTotal = currentLiters + allocated;
+                                            const exceedsCapacity = cap > 0 && newTotal > cap;
 
-                                                <div className="w-full md:w-44 space-y-1">
-                                                    <Label className="text-[11px] text-gray-400">Litros a Inserir</Label>
-                                                    <Input
-                                                        type="number"
-                                                        value={alloc.liters || ''}
-                                                        onChange={(e) => updateAllocation(idx, 'liters', parseFloat(e.target.value) || 0)}
-                                                        className="bg-seguranca-black border-gray-700 text-white font-bold"
-                                                    />
-                                                </div>
+                                            return (
+                                                <div
+                                                    key={idx}
+                                                    className="p-3 bg-seguranca-black/50 rounded-lg border border-gray-700/60 flex flex-col md:flex-row items-center gap-3 text-xs"
+                                                >
+                                                    <div className="flex-1 w-full space-y-1">
+                                                        <Label className="text-[11px] text-gray-400">Tanque de Destino *</Label>
+                                                        <Select
+                                                            value={alloc.fuelTankId}
+                                                            onValueChange={(val) => updateAllocation(idx, 'fuelTankId', val)}
+                                                        >
+                                                            <SelectTrigger className="bg-seguranca-black border-gray-700 text-white">
+                                                                <SelectValue placeholder="Selecione o tanque" />
+                                                            </SelectTrigger>
+                                                            <SelectContent className="bg-seguranca-graphite border-gray-600 text-white">
+                                                                {tanks.map((t) => (
+                                                                    <SelectItem key={t.id} value={t.id}>
+                                                                        {t.name} ({t.fuelType} - Garagem: {t.garageName || 'N/A'}) - Atual:{' '}
+                                                                        {t.currentLevel.toLocaleString()} L
+                                                                    </SelectItem>
+                                                                ))}
+                                                            </SelectContent>
+                                                        </Select>
+                                                    </div>
 
-                                                {/* Previsão de Estoque */}
-                                                <div className="w-full md:w-64 bg-seguranca-black/70 p-2 rounded border border-gray-800 space-y-0.5">
-                                                    <div className="flex justify-between text-[11px]">
-                                                        <span className="text-gray-400">Nível Atual:</span>
-                                                        <span className="text-white">{currentLiters.toLocaleString()} L</span>
+                                                    <div className="w-full md:w-44 space-y-1">
+                                                        <Label className="text-[11px] text-gray-400">Litros a Inserir *</Label>
+                                                        <Input
+                                                            type="number"
+                                                            value={alloc.liters || ''}
+                                                            onChange={(e) => updateAllocation(idx, 'liters', parseFloat(e.target.value) || 0)}
+                                                            className="bg-seguranca-black border-gray-700 text-white font-bold"
+                                                        />
                                                     </div>
-                                                    <div className="flex justify-between text-[11px] font-bold">
-                                                        <span className="text-blue-400">Novo Total Previsto:</span>
-                                                        <span className={exceedsCapacity ? 'text-red-400' : 'text-emerald-400'}>
-                                                            {newTotal.toLocaleString()} L / {cap.toLocaleString()} L
-                                                        </span>
+
+                                                    {/* Previsão de Estoque */}
+                                                    <div className="w-full md:w-64 bg-seguranca-black/70 p-2 rounded border border-gray-800 space-y-0.5">
+                                                        <div className="flex justify-between text-[11px]">
+                                                            <span className="text-gray-400">Nível Atual:</span>
+                                                            <span className="text-white">{currentLiters.toLocaleString()} L</span>
+                                                        </div>
+                                                        <div className="flex justify-between text-[11px] font-bold">
+                                                            <span className="text-blue-400">Novo Total Previsto:</span>
+                                                            <span className={exceedsCapacity ? 'text-red-400' : 'text-emerald-400'}>
+                                                                {newTotal.toLocaleString()} L / {cap.toLocaleString()} L
+                                                            </span>
+                                                        </div>
+                                                        {exceedsCapacity && (
+                                                            <p className="text-[10px] text-red-400 flex items-center gap-1 font-semibold">
+                                                                <AlertTriangle size={12} /> Ultrapassa a capacidade do tanque!
+                                                            </p>
+                                                        )}
                                                     </div>
-                                                    {exceedsCapacity && (
-                                                        <p className="text-[10px] text-red-400 flex items-center gap-1 font-semibold">
-                                                            <AlertTriangle size={12} /> Ultrapassa a capacidade do tanque!
-                                                        </p>
+
+                                                    {allocations.length > 1 && (
+                                                        <Button
+                                                            size="icon"
+                                                            variant="ghost"
+                                                            onClick={() => removeAllocationRow(idx)}
+                                                            className="text-gray-500 hover:text-red-400 h-8 w-8"
+                                                        >
+                                                            <Trash2 size={15} />
+                                                        </Button>
                                                     )}
                                                 </div>
-
-                                                {allocations.length > 1 && (
-                                                    <Button
-                                                        size="icon"
-                                                        variant="ghost"
-                                                        onClick={() => removeAllocationRow(idx)}
-                                                        className="text-gray-500 hover:text-red-400 h-8 w-8"
-                                                    >
-                                                        <Trash2 size={15} />
-                                                    </Button>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
+                                            );
+                                        })
+                                    )}
                                 </div>
 
                                 {/* Sumário de Litros da Alocação */}
@@ -526,25 +573,34 @@ export const FuelNfeImportModal: React.FC<FuelNfeImportModalProps> = ({ isOpen, 
                     )}
                 </div>
 
-                <DialogFooter className="flex justify-between items-center sm:justify-between w-full">
+                <DialogFooter className="flex flex-col sm:flex-row justify-between items-center w-full gap-3">
                     {parsedData ? (
                         <Button
                             variant="ghost"
                             onClick={resetState}
-                            className="text-gray-400 hover:text-white"
+                            className="text-gray-400 hover:text-white text-xs"
                         >
                             Carregar Outro Arquivo
                         </Button>
                     ) : <div />}
 
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                        {parsedData && totalAllocatedLiters <= 0 && (
+                            <span className="text-[11px] text-amber-400 font-medium">
+                                * Defina o tanque e os litros a alocar para habilitar
+                            </span>
+                        )}
                         <Button variant="ghost" onClick={onClose} className="text-gray-400">
                             Cancelar
                         </Button>
                         <Button
                             onClick={handleConfirmImport}
                             disabled={!parsedData || totalAllocatedLiters <= 0 || importMutation.isPending}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                            className={`font-semibold text-white ${
+                                totalAllocatedLiters > 0
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 shadow-lg shadow-emerald-900/30'
+                                    : 'bg-gray-700 text-gray-400 cursor-not-allowed'
+                            }`}
                         >
                             {importMutation.isPending ? 'Importando e Atualizando...' : 'Confirmar Importação de Combustível'}
                         </Button>
