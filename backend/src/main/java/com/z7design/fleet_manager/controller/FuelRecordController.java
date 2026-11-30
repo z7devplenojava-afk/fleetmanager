@@ -63,6 +63,7 @@ public class FuelRecordController {
     private final SupplierRepository supplierRepository;
     private final EmployeeRepository employeeRepository;
     private final com.z7design.fleet_manager.service.FuelPumpService fuelPumpService;
+    private final com.z7design.fleet_manager.service.UserCompanyResolver userCompanyResolver;
 
     @Qualifier("receiptStorageService")
     private final FileStorageService receiptStorageService;
@@ -70,13 +71,18 @@ public class FuelRecordController {
     @GetMapping
     public ResponseEntity<List<FuelRecordDTO>> getAllFuelRecords() {
         try {
-            log.info("GET /api/fuel-records - Iniciando busca de todos os registros");
+            log.info("GET /api/fuel-records - Iniciando busca de registros de abastecimento com isolamento por empresa");
 
-            // Primeiro teste com findAll bÃ¡sico
-            List<FuelRecord> fuelRecords = fuelRecordRepository.findAll();
-            log.info("Registros encontrados com findAll: {}", fuelRecords.size());
+            UUID companyId = userCompanyResolver.resolveCurrentCompanyId();
+            List<FuelRecord> fuelRecords;
+            if (companyId != null) {
+                fuelRecords = fuelRecordRepository.findByCompanyIdWithVehicleAndDriver(companyId);
+            } else {
+                fuelRecords = fuelRecordRepository.findAllWithVehicleAndDriver();
+            }
+            log.info("Registros de abastecimento encontrados para empresa {}: {}", companyId, fuelRecords.size());
 
-            // Se nÃ£o hÃ¡ registros, retorna lista vazia
+            // Se não há registros, retorna lista vazia
             if (fuelRecords.isEmpty()) {
                 log.info("Nenhum registro encontrado, retornando lista vazia");
                 return ResponseEntity.ok(new ArrayList<>());
@@ -87,9 +93,9 @@ public class FuelRecordController {
                         try {
                             return FuelRecordDTO.fromEntity(fuelRecord);
                         } catch (Exception e) {
-                            log.warn("Ignorando registro {} devido a erro de conversÃ£o: {}", fuelRecord.getId(),
+                            log.warn("Ignorando registro {} devido a erro de conversão: {}", fuelRecord.getId(),
                                     e.getMessage());
-                            return null; // pular registro problemÃ¡tico
+                            return null;
                         }
                     })
                     .filter(dto -> dto != null)
@@ -99,7 +105,6 @@ public class FuelRecordController {
             return ResponseEntity.ok(fuelRecordDTOs);
         } catch (Exception e) {
             log.error("Erro ao buscar registros de abastecimento: {}", e.getMessage(), e);
-            // Evitar 500: retornar lista vazia em caso de falha inesperada
             return ResponseEntity.ok(new ArrayList<>());
         }
     }
@@ -232,8 +237,10 @@ public class FuelRecordController {
                 log.warn("âš ï¸ Erro ao buscar da tabela fuel_stations: {}", e.getMessage());
             }
 
-            // Fallback: buscar dos registros de combustÃ­vel
-            List<String> stations = fuelRecordRepository.findAll().stream()
+            // Fallback: buscar dos registros de combustível da empresa
+            UUID companyId = userCompanyResolver.resolveCurrentCompanyId();
+            List<FuelRecord> companyRecords = companyId != null ? fuelRecordRepository.findByCompanyId(companyId) : fuelRecordRepository.findAll();
+            List<String> stations = companyRecords.stream()
                     .map(FuelRecord::getStation)
                     .filter(station -> station != null && !station.trim().isEmpty())
                     .distinct()

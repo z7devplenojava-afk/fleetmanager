@@ -214,5 +214,14 @@ public interface FuelRecordRepository extends JpaRepository<FuelRecord, UUID> {
            "ORDER BY fr.date DESC, fr.createdAt DESC")
     List<FuelRecord> findByVehicleIdWithVehicleAndDriver(@Param("vehicleId") UUID vehicleId);
 
+    @Query("SELECT fr FROM FuelRecord fr " +
+           "LEFT JOIN FETCH fr.vehicle " +
+           "LEFT JOIN FETCH fr.driver " +
+           "WHERE fr.companyId = :companyId " +
+           "ORDER BY fr.date DESC, fr.createdAt DESC")
+    List<FuelRecord> findByCompanyIdWithVehicleAndDriver(@Param("companyId") UUID companyId);
+
+    List<FuelRecord> findByCompanyId(UUID companyId);
+
     List<FuelRecord> findByNotesContainingIgnoreCase(String text);
 } 

@@ -222,9 +222,15 @@ public class DriverFuelConsumptionService {
      * Buscar estatÃ­sticas de consumo de combustÃ­vel para todos os veÃ­culos
      */
     public List<VehicleFuelStatsDTO> getAllVehiclesStats() {
-        log.info("ðŸ“Š Calculando estatÃ­sticas de consumo para todos os veÃ­culos...");
-        
-        List<Vehicle> vehicles = vehicleRepository.findAll();
+        log.info("Calculando estatísticas de consumo para veículos da empresa...");
+
+        UUID companyId = userCompanyResolver != null ? userCompanyResolver.resolveCurrentCompanyId() : null;
+        List<Vehicle> vehicles;
+        if (companyId != null) {
+            vehicles = vehicleRepository.findByCompanyId(companyId);
+        } else {
+            vehicles = vehicleRepository.findAll();
+        }
         List<VehicleFuelStatsDTO> stats = new ArrayList<>();
         
         for (Vehicle vehicle : vehicles) {

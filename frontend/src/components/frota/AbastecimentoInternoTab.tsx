@@ -87,28 +87,40 @@ export const AbastecimentoInternoTab: React.FC<AbastecimentoInternoTabProps> = (
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 12;
 
-  // Filtrar apenas abastecimentos internos (bombas/tanques da garagem ou identificados como internos)
+  // Filtrar apenas abastecimentos internos dos veículos da empresa logada
   const internalRecords = useMemo(() => {
+    const validVehicleIds = new Set(vehicles.map((v) => v.id));
+    const validPlates = new Set(vehicles.map((v) => (v.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '')));
+
     return fuelRecords.filter((r) => {
+      // 1. Isolamento estrito por veículo da empresa:
+      // O registro precisa pertencer a um dos veículos cadastrados da empresa atual
+      const recPlate = (r.vehiclePlate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const belongsToCompany = (r.vehicleId && validVehicleIds.has(r.vehicleId)) || (recPlate && validPlates.has(recPlate));
+      if (!belongsToCompany && vehicles.length > 0) {
+        return false;
+      }
+
+      // 2. Critérios estritos para ser classificado como Abastecimento Interno:
       const anyR = r as any;
-      // Critérios para interno:
-      // 1. Possui pumpId, tankId ou garageId
-      // 2. Campo isInternal === true ou type === 'INTERNAL'
-      // 3. Station/Posto indica Garagem, Base, Interno, Matriz
-      // 4. Se não tem supplierId associado a fornecedor externo
       if (anyR.isInternal === true || anyR.type === 'INTERNAL' || anyR.pumpId || anyR.tankId || anyR.garageId) {
         return true;
       }
+
       const st = (r.station || '').toLowerCase();
-      if (st.includes('garagem') || st.includes('interno') || st.includes('base') || st.includes('matriz') || st.includes('bomba') || st.includes('própria') || st.includes('propria')) {
+      if (st.includes('garagem') || st.includes('interno') || st.includes('base') || st.includes('matriz') || st.includes('bomba própria') || st.includes('bomba propria')) {
         return true;
       }
-      // Se não possui supplierId externo explícito e notas não indicam posto externo
-      const hasExtSupplier = Boolean(r.supplierId);
+
+      // Se possui fornecedor externo (ex: REDE RETA LTDA, Posto X, etc.), é abastecimento externo, NÃO interno
+      if (r.supplierId || anyR.supplierName || (r.station && !st.includes('garagem') && !st.includes('bomba'))) {
+        return false;
+      }
+
       const isExtNotes = (r.notes || '').toLowerCase().includes('externo');
-      return !hasExtSupplier && !isExtNotes;
+      return !isExtNotes;
     });
-  }, [fuelRecords]);
+  }, [fuelRecords, vehicles]);
 
   // Aplicar filtros de busca
   const filteredRecords = useMemo(() => {
