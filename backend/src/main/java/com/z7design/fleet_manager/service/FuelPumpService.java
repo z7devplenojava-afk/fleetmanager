@@ -31,6 +31,7 @@ public class FuelPumpService {
     private final FuelTankAlertLogRepository fuelTankAlertLogRepository;
     private final GarageRepository garageRepository;
     private final InvoiceRepository invoiceRepository;
+    private final InvoiceService invoiceService;
     private final SupplierRepository supplierRepository;
 
     // --- Tank Management ---
@@ -315,7 +316,8 @@ public class FuelPumpService {
                     invoice.setLinhaDigitavel(request.getBarcode());
                 }
 
-                createdInvoice = invoiceRepository.save(invoice);
+                // Usa InvoiceService para garantir a unidade padrão obrigatória (invoices.unit_id NOT NULL).
+                createdInvoice = invoiceService.save(invoice);
             } catch (Exception ex) {
                 log.error("Erro ao salvar fatura de combustível no Contas a Pagar (tentando com numeração alternativa): {}", ex.getMessage());
                 Invoice invoice = new Invoice();
@@ -334,7 +336,7 @@ public class FuelPumpService {
                     invoice.setBarcode(request.getBarcode());
                     invoice.setLinhaDigitavel(request.getBarcode());
                 }
-                createdInvoice = invoiceRepository.save(invoice);
+                createdInvoice = invoiceService.save(invoice);
             }
         }
 

@@ -192,21 +192,27 @@ public class InvoiceService {
             invoice.setCompanyId(currentTenant);
         }
 
-        // Garantir unidade válida: se não vier no DTO, usar a primeira unidade existente ou criar unidade padrão
+        // Garantir unidade válida: se não vier no DTO, usar a unidade existente da empresa ou criar unidade padrão
         if (invoice.getUnit() == null || invoice.getUnit().getId() == null) {
             try {
-                org.springframework.data.domain.PageRequest pr = org.springframework.data.domain.PageRequest.of(0, 1);
-                Unit fallback = unitRepository.findAll(pr).stream().findFirst().orElse(null);
+                UUID companyId = invoice.getCompanyId() != null
+                        ? invoice.getCompanyId()
+                        : com.z7design.fleet_manager.tenant.TenantContext.get();
+
+                // 1. Tentar buscar uma unidade existente (com filtro de empresa ou qualquer unidade existente)
+                Unit fallback = unitRepository.findFirstByCompanyIdNative(companyId)
+                        .or(() -> unitRepository.findFirstAnyNative())
+                        .orElse(null);
+
+                // 2. Se nenhuma unidade existir no banco todo, cria uma com nome garantidamente único
                 if (fallback == null) {
-                    UUID companyId = invoice.getCompanyId() != null
-                            ? invoice.getCompanyId()
-                            : com.z7design.fleet_manager.tenant.TenantContext.get();
                     String defaultName = "Matriz Principal";
-                    if (unitRepository.existsByName(defaultName)) {
-                        String suffix = companyId != null
-                                ? companyId.toString().substring(0, 6).toUpperCase()
-                                : UUID.randomUUID().toString().substring(0, 6).toUpperCase();
-                        defaultName = "Matriz Principal - " + suffix;
+                    String suffix = companyId != null
+                            ? companyId.toString().substring(0, 6).toUpperCase()
+                            : UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+
+                    if (unitRepository.existsByNameNative(defaultName)) {
+                        defaultName = "Matriz Principal - " + suffix + "-" + (System.currentTimeMillis() % 10000);
                     }
                     Unit defaultUnit = new Unit();
                     defaultUnit.setName(defaultName);
@@ -218,7 +224,14 @@ public class InvoiceService {
                 }
                 invoice.setUnit(fallback);
             } catch (Exception e) {
-                throw new IllegalArgumentException("Unidade é obrigatória para faturas: " + e.getMessage(), e);
+                log.warn("Erro ao associar unidade padrão para fatura: {}", e.getMessage());
+                // Fallback de contingência caso o save da unidade colida com constraint
+                Unit fallbackAny = unitRepository.findFirstAnyNative().orElse(null);
+                if (fallbackAny != null) {
+                    invoice.setUnit(fallbackAny);
+                } else {
+                    throw new IllegalArgumentException("Unidade é obrigatória para faturas: " + e.getMessage(), e);
+                }
             }
         }
         return invoiceRepository.save(invoice);
