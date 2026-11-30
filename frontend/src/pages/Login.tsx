@@ -27,7 +27,7 @@ import { VLibrasWidget } from '@/components/accessibility/VLibrasWidget';
 const Login = () => {
   useGSAP();
   const navigate = useNavigate();
-  const { user, login, logout, pendingProfiles, selectProfile } = useAuth();
+  const { user, login, logout, pendingProfiles, selectProfile, cancelProfileSelection } = useAuth();
   const { toast } = useToast();
   const isSubmitting = useRef(false);
 
@@ -430,6 +430,20 @@ const Login = () => {
           {selectingProfile && (
             <p className="text-xs text-gray-400 pt-2">Abrindo área do perfil...</p>
           )}
+
+          <div className="flex justify-end pt-3 border-t border-border mt-3">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={selectingProfile}
+              onClick={() => {
+                setProfileError('');
+                cancelProfileSelection?.();
+              }}
+            >
+              Cancelar login
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </>

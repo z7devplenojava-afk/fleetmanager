@@ -29,6 +29,7 @@ interface AuthProviderProps {
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [pendingProfiles, setPendingProfiles] = useState<string[]>([]);
+  const [pendingToken, setPendingToken] = useState<string | null>(null);
   const [empresa, setEmpresa] = useState<EmpresaInfo | null>(null);
   const [profile, setProfile] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -86,6 +87,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   useEffect(() => {
     const loadUser = async () => {
       try {
+        // Se o usuário recarregou a página durante a escolha de perfil,
+        // volta obrigatoriamente para a tela de seleção — não carrega a sessão.
+        const pendingRaw = sessionStorage.getItem('pending_profile_selection');
+        if (pendingRaw) {
+          const pending = JSON.parse(pendingRaw);
+          if (Array.isArray(pending?.profiles) && pending.profiles.length > 1) {
+            setPendingProfiles(pending.profiles);
+            setPendingToken(pending.token || null);
+            setIsLoading(false);
+            return;
+          }
+          sessionStorage.removeItem('pending_profile_selection');
+        }
+
         const token = localStorage.getItem('token');
         const savedUser = localStorage.getItem('user');
 
@@ -468,6 +483,25 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       // Descarta dados em cache da sessão anterior antes de trocar de tenant.
       clearTenantCache();
 
+      // Mais de um perfil: NÃO carrega a sessão nem persiste token/usuário.
+      // Guarda apenas um seleção pendente na sessão; recarregar volta aqui,
+      // e só após escolher é que a sessão é efetivamente iniciada.
+      if (needsProfileSelection) {
+        sessionStorage.setItem('pending_profile_selection', JSON.stringify({
+          token: response.data.token,
+          refreshToken: response.data.refreshToken,
+          user: userData,
+          empresa: response.data.empresa,
+          profiles: availableProfiles,
+          username: email,
+        }));
+        setPendingToken(response.data.token || null);
+        setPendingProfiles(availableProfiles);
+        setIsLoading(false);
+        console.log('⏸️ Login: múltiplos perfis detectados, aguardando escolha:', availableProfiles);
+        return;
+      }
+
       // Salvar token e dados do usuário
       if (response.data.token) {
         localStorage.setItem('token', response.data.token);
@@ -556,15 +590,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       // Navegar após um microtick para garantir que o React processou os setState
       await new Promise(resolve => setTimeout(resolve, 50));
-
-      // Mais de um perfil: mantém a sessão autenticada, mas espera o usuário
-      // escolher qual perfil quer usar antes de direcionar à área correspondente.
-      if (needsProfileSelection) {
-        setPendingProfiles(availableProfiles);
-        setIsLoading(false);
-        console.log('⏸️ Login: múltiplos perfis detectados, aguardando escolha:', availableProfiles);
-        return;
-      }
 
       console.log('🚀 Navegando para:', destination);
       navigate(destination);
@@ -797,36 +822,53 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     localStorage.setItem('user', JSON.stringify(updatedUser));
   };
 
-  /** Confirma o perfil escolhido e direciona para a área correspondente. */
+  /** Confirma o perfil escolhido e só então inicia a sessão efetivamente. */
   const selectProfile = async (role: string) => {
-    if (!user) throw new Error('Usuário não autenticado');
+    const pendingRaw = sessionStorage.getItem('pending_profile_selection');
+    if (!pendingRaw || !pendingToken) throw new Error('Seleção de perfil expirada. Faça login novamente.');
+    const pending = JSON.parse(pendingRaw);
     setIsLoading(true);
     try {
       const response = await api.post('/auth/select-profile', {
         role,
-        companyId: empresa?.id,
+        companyId: pending?.empresa?.id,
+      }, {
+        // A sessão ainda não foi persistida; usamos o token provisório da escolha.
+        headers: { Authorization: `Bearer ${pendingToken}` },
       });
       const data = response.data;
-      if (data?.token) localStorage.setItem('token', data.token);
-      if (data?.refreshToken) localStorage.setItem('refreshToken', data.refreshToken);
+      if (!data?.token) throw new Error('O servidor não retornou um token válido');
 
+      localStorage.setItem('token', data.token);
+      if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken);
+
+      const baseUser: User = pending.user || {};
       const selectedRole = (data?.user?.role || role) as UserRole;
-      const selectedRoles: string[] = Array.isArray(data?.user?.roles) ? data.user.roles : (user.roles || []);
-      const isDriver = isDriverUser({ role: selectedRole, roles: selectedRoles, position: user.position });
+      const selectedRoles: string[] = Array.isArray(data?.user?.roles) ? data.user.roles : (baseUser.roles || []);
+      const isDriver = isDriverUser({ role: selectedRole, roles: selectedRoles, position: baseUser.position });
       const updatedUser: User = {
-        ...user,
+        ...baseUser,
         role: selectedRole,
         roles: selectedRoles,
         permissions: generatePermissions(selectedRole),
-        enabledFunctionalities: data?.user?.enabledFunctionalities || user.enabledFunctionalities || {},
+        enabledFunctionalities: data?.user?.enabledFunctionalities || baseUser.enabledFunctionalities || {},
         isDriver,
       };
-      setUser(updatedUser);
       localStorage.setItem('user', JSON.stringify(updatedUser));
+
+      if (pending.empresa) {
+        localStorage.setItem('empresa', JSON.stringify(pending.empresa));
+        setEmpresa(pending.empresa);
+      }
+      setUser(updatedUser);
+      setRefreshToken(data.token);
+      sessionStorage.removeItem('pending_profile_selection');
       setPendingProfiles([]);
+      setPendingToken(null);
       clearTenantCache();
       queryClient.clear();
       setIsLoading(false);
+
       const route = getDashboardRouteForRole(selectedRole, updatedUser);
       console.log('🚀 Perfil selecionado:', selectedRole, '→', route);
       navigate(route);
@@ -836,6 +878,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
+  /** Cancela o login em andamento e volta para a tela de credenciais. */
+  const cancelProfileSelection = () => {
+    sessionStorage.removeItem('pending_profile_selection');
+    setPendingProfiles([]);
+    setPendingToken(null);
+    setUser(null);
+    setEmpresa(null);
+    setRefreshToken(null);
+    ['token', 'refreshToken', 'user', 'empresa'].forEach(k => localStorage.removeItem(k));
+    queryClient.clear();
+    navigate('/login', { replace: true });
+  };
+
   const value: AuthContextType = {
     user,
     empresa,
@@ -843,6 +898,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     login,
     pendingProfiles,
     selectProfile,
+    cancelProfileSelection,
     logout,
     signOut,
     isLoading,

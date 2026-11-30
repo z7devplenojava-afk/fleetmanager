@@ -543,12 +543,17 @@
     </table>
   </div>
 
-  <!-- Descrição de Serviços a Serem Feitos -->
-  <div class="secao" th:if="${triggeredItemsSummary != null and !#strings.isEmpty(triggeredItemsSummary)}">
+  <!-- Descrição de Serviços a Serem Feitos (Só exibe se preenchida pelo usuário ou no modo em branco) -->
+  <div class="secao" th:if="${(anomaliesDescription != null and !#strings.isEmpty(anomaliesDescription)) or blankChecklist == true}">
     <div class="secao-titulo">Descrição de Serviços a Serem Feitos (Descreva detalhadamente)</div>
-    <div style="border: 1px solid #ddd; background-color: #fafafa; padding: 2.5px 5px; font-size: 7px; line-height: 1.25;">
-      <strong>Revisão Preventiva Unificada (<span th:text="${operationProfile}">URBANO</span>):</strong>
-      <span th:text="${triggeredItemsSummary}">Itens preventivos vencidos por KM</span>
+    <div th:if="${anomaliesDescription != null and !#strings.isEmpty(anomaliesDescription)}"
+         style="border: 1px solid #ddd; background-color: #fafafa; padding: 3px 6px; font-size: 7.5px; line-height: 1.3; color: #111;"
+         th:text="${anomaliesDescription}">
+    </div>
+    <div th:if="${(anomaliesDescription == null or #strings.isEmpty(anomaliesDescription)) and blankChecklist == true}"
+         style="border: 1px solid #ddd; background-color: #fafafa; padding: 3px 6px; font-size: 7px; min-height: 28px; line-height: 14px; color: #bbb;">
+      ____________________________________________________________________________________________________________________________________________<br />
+      ____________________________________________________________________________________________________________________________________________
     </div>
   </div>
 

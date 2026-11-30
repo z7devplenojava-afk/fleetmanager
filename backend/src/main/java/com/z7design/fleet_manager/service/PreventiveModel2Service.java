@@ -349,7 +349,7 @@ public class PreventiveModel2Service {
                 .stopTime(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")))
                 .odometerIn(currentKm)
                 .stopReason("Preventiva Automática (" + triggeredDescriptions.size() + " item(ns) no KM " + currentKm + ")")
-                .anomaliesDescription(descBuilder.toString())
+                .anomaliesDescription(null)
                 .preventiveControlTypes(triggeredControlTypes.isEmpty() ? null : String.join(",", triggeredControlTypes))
                 .oilFilterChanged(oilTriggered)
                 .dieselFilterChanged(fuelFilterTriggered)

@@ -122,7 +122,8 @@ export function buildWorkOrderPrefillFromComponentRow(
     dieselFilterChanged: row.controlType === 'ENGINE_OIL',
     waterSeparatorFilterChanged: row.controlType === 'ENGINE_OIL',
     airFilterChanged: row.controlType === 'ENGINE_OIL',
-    anomaliesDescription: `${row.controlLabel} — Próx. vencimento: ${row.nextDueKm.toLocaleString('pt-BR')} km (KM atual: ${row.currentKm.toLocaleString('pt-BR')} km).`,
+    anomaliesDescription: '',
+    notes: `${row.controlLabel} — Próx. vencimento: ${row.nextDueKm.toLocaleString('pt-BR')} km (KM atual: ${row.currentKm.toLocaleString('pt-BR')} km).`,
   };
 }
 
@@ -151,7 +152,8 @@ export function buildWorkOrderPrefillFromMultipleComponentRows(
     dieselFilterChanged: hasOil,
     waterSeparatorFilterChanged: hasOil,
     airFilterChanged: hasOil,
-    anomaliesDescription: `Revisão Preventiva Unificada (${rows.length} serviços selecionados):\n${summaryList}`,
+    anomaliesDescription: '',
+    notes: `Itens de revisão preventiva identificados por KM (${rows.length} serviços selecionados):\n${summaryList}`,
   };
 }
 

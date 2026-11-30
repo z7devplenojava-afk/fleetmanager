@@ -261,6 +261,7 @@ export interface AuthContextType {
   /** Perfis disponíveis após login com mais de uma role (modal de escolha). */
   pendingProfiles?: string[];
   selectProfile?: (role: string) => Promise<void>;
+  cancelProfileSelection?: () => void;
   logout: () => void;
   signOut: () => void;
   isLoading: boolean;

@@ -2015,7 +2015,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             try {
                 const today = new Date().toISOString().split('T')[0];
                 const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-                const resolvedAnomalies = defectText || (formData.maintenanceType === MaintenanceType.PREVENTIVA ? 'Revisão preventiva periódica' : '');
+                const resolvedAnomalies = defectText || '';
 
                 const isDriver = user?.role === 'MOTORISTA' || (user as any)?.roles?.some((r: any) => typeof r === 'string' ? r.includes('MOTORISTA') : r?.name?.includes('MOTORISTA'));
                 const driverName = user?.name || user?.username || 'Motorista';
@@ -2037,8 +2037,8 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     aggregateInfo: formData.aggregateInfo?.trim() || undefined,
                     stopDate: formData.stopDate || today,
                     stopTime: formData.stopTime || nowTime,
-                    stopReason: formData.stopReason?.trim() || resolvedAnomalies,
-                    anomaliesDescription: resolvedAnomalies,
+                    stopReason: formData.stopReason?.trim() || resolvedAnomalies || undefined,
+                    anomaliesDescription: resolvedAnomalies || undefined,
                     status: submitStatus || formData.status || WorkOrderStatus.OPEN,
                     items: (formData.items || []).map(it => ({ ...it, type: it.type ?? WorkOrderItemType.PART })),
                 };
@@ -2115,7 +2115,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             try {
                 const today = new Date().toISOString().split('T')[0];
                 const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-                const resolvedAnomalies = defectText || (formData.maintenanceType === MaintenanceType.PREVENTIVA ? 'Revisão preventiva periódica' : '');
+                const resolvedAnomalies = defectText || '';
 
                 const isDriver = user?.role === 'MOTORISTA' || (user as any)?.roles?.some((r: any) => typeof r === 'string' ? r.includes('MOTORISTA') : r?.name?.includes('MOTORISTA'));
                 const driverName = user?.name || user?.username || 'Motorista';
@@ -2137,8 +2137,8 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     aggregateInfo: formData.aggregateInfo?.trim() || undefined,
                     stopDate: formData.stopDate || today,
                     stopTime: formData.stopTime || nowTime,
-                    stopReason: formData.stopReason?.trim() || resolvedAnomalies,
-                    anomaliesDescription: resolvedAnomalies,
+                    stopReason: formData.stopReason?.trim() || resolvedAnomalies || undefined,
+                    anomaliesDescription: resolvedAnomalies || undefined,
                     status: formData.status || WorkOrderStatus.OPEN,
                     items: (formData.items || []).map(it => ({ ...it, type: it.type ?? WorkOrderItemType.PART })),
                 };
@@ -3278,6 +3278,32 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                     }
                                 >
                                     <div className="space-y-4">
+                                        {/* Descrição Opcional de Serviços a Serem Feitos para Preventiva */}
+                                        <div className="p-3.5 rounded-lg bg-gray-950/70 border border-gray-800 space-y-2">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <Label className="text-xs font-semibold text-gray-300">
+                                                    Descrição de Serviços a Serem Feitos (Opcional — só aparece no PDF se preenchida)
+                                                </Label>
+                                                {Boolean(formData.anomaliesDescription?.trim()) && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFormData(p => ({ ...p, anomaliesDescription: '', stopReason: '' }))}
+                                                        className="text-[11px] text-red-400 hover:text-red-300 underline font-medium"
+                                                    >
+                                                        Limpar descrição
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <Textarea
+                                                value={formData.anomaliesDescription || ''}
+                                                onChange={e => {
+                                                    const val = e.target.value;
+                                                    setFormData(p => ({ ...p, anomaliesDescription: val, stopReason: val }));
+                                                }}
+                                                placeholder="Se desejar, detalhe serviços preventivos específicos a executar. Se deixar vazio, nada será impresso no campo de descrição do PDF."
+                                                className="bg-seguranca-black border-gray-700 min-h-[60px] text-xs text-gray-200"
+                                            />
+                                        </div>
                                         {formData.checklistItems && formData.checklistItems.length > 0 && (
                                             <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-seguranca-black border border-gray-800 text-xs">
                                                 <div className="flex items-center gap-2 flex-wrap">
