@@ -21,6 +21,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -53,6 +54,15 @@ import com.z7design.fleet_manager.repository.RoleRepository;
 import com.z7design.fleet_manager.repository.UserRepository;
 import org.springframework.util.StringUtils;
 import org.springframework.transaction.annotation.Transactional;
+import com.itextpdf.io.image.ImageDataFactory;
+import com.itextpdf.kernel.geom.Rectangle;
+import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfPage;
+import com.itextpdf.kernel.pdf.PdfReader;
+import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
+import com.itextpdf.layout.Canvas;
+import com.itextpdf.layout.element.Image;
 import java.time.Month;
 
 @Service
@@ -2463,6 +2473,88 @@ public class PayslipService {
             log.error("Erro ao ler PDF do holerite {}: {}", payslipId, e.getMessage());
         }
         return new byte[0];
+    }
+
+    /** Registra a assinatura eletrônica do funcionário no holerite já processado. */
+    @Transactional
+    public Payslip signPayslip(UUID payslipId, String signatureBase64, UUID userId, String ip) {
+        Payslip payslip = getPayslipById(payslipId);
+        if (payslip == null) {
+            throw new IllegalArgumentException("Holerite não encontrado");
+        }
+        if (signatureBase64 == null || signatureBase64.isBlank()) {
+            throw new IllegalArgumentException("Assinatura não informada");
+        }
+        String raw = signatureBase64.contains(",")
+                ? signatureBase64.substring(signatureBase64.indexOf(',') + 1)
+                : signatureBase64;
+        byte[] imageBytes;
+        try {
+            imageBytes = java.util.Base64.getDecoder().decode(raw.replaceAll("\\s+", ""));
+            // Valida se é uma imagem renderizável antes de persistir.
+            ImageDataFactory.create(imageBytes);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Assinatura inválida: " + e.getMessage());
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        String hashInput = payslipId + "|" + userId + "|" + now + "|" + raw;
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(hashInput.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            payslip.setSignatureHash(sb.toString());
+        } catch (Exception e) {
+            throw new IllegalStateException("Não foi possível gerar o hash da assinatura", e);
+        }
+
+        payslip.setSigned(true);
+        payslip.setSignedBy(userId);
+        payslip.setSignedAt(now);
+        payslip.setSignatureData(signatureBase64);
+        payslip.setSignatureIp(ip);
+        return payslipRepository.save(payslip);
+    }
+
+    /** Gera uma cópia do PDF com a imagem da assinatura e os dados da assinatura. */
+    public byte[] generateSignedPayslipPdf(UUID payslipId) {
+        Payslip payslip = getPayslipById(payslipId);
+        if (payslip == null || !Boolean.TRUE.equals(payslip.getSigned())
+                || payslip.getSignatureData() == null) {
+            return generatePayslipPdf(payslipId);
+        }
+        byte[] original = generatePayslipPdf(payslipId);
+        if (original.length == 0) return original;
+
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream();
+             PdfDocument source = new PdfDocument(new PdfReader(new java.io.ByteArrayInputStream(original)));
+             PdfDocument target = new PdfDocument(new PdfWriter(out))) {
+
+            for (int i = 1; i <= source.getNumberOfPages(); i++) {
+                PdfPage page = source.getPage(i).copyTo(target);
+                target.addPage(page);
+            }
+
+            PdfPage lastPage = target.getLastPage();
+            Rectangle pageSize = lastPage.getPageSize();
+            String raw = payslip.getSignatureData().contains(",")
+                    ? payslip.getSignatureData().substring(payslip.getSignatureData().indexOf(',') + 1)
+                    : payslip.getSignatureData();
+            Image signature = new Image(ImageDataFactory.create(
+                    java.util.Base64.getDecoder().decode(raw.replaceAll("\\s+", ""))));
+            signature.scaleToFit(180f, 60f);
+
+            Canvas canvas = new Canvas(new PdfCanvas(lastPage),
+                    new Rectangle(30f, 30f, pageSize.getWidth() - 60f, 70f));
+            canvas.add(signature);
+            canvas.close();
+
+            return out.toByteArray();
+        } catch (Exception e) {
+            log.error("Erro ao gerar PDF assinado do holerite {}: {}", payslipId, e.getMessage(), e);
+            return original;
+        }
     }
 
     public Payslip getPayslipByFileName(String fileName) {

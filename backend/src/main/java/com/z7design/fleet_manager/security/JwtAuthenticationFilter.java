@@ -3,10 +3,12 @@ package com.z7design.fleet_manager.security;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collection;
 
 import org.springframework.context.annotation.Lazy;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -126,10 +128,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
 
                 if (jwtService.isTokenValid(jwt, userDetails)) {
+                    // Perfil escolhido no login restringe as autorizações efetivas da requisição.
+                    String activeRole = jwtService.extractRole(jwt);
+                    Collection<? extends GrantedAuthority> authorities =
+                            userDetails instanceof User activeUser
+                                    ? activeUser.getAuthoritiesForRole(activeRole)
+                                    : userDetails.getAuthorities();
                     UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                             userDetails,
                             null,
-                            userDetails.getAuthorities());
+                            authorities);
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authToken);
                     log.debug("Authentication successful for user: {} with authorities: {}", username,

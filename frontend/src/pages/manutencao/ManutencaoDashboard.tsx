@@ -654,6 +654,14 @@ const ManutencaoDashboard: React.FC = () => {
                             Laudos
                         </Button>
                         <Button
+                            variant="outline"
+                            onClick={() => navigate('/manutencao/controle-revisoes')}
+                            className="h-10 border-emerald-500/60 text-emerald-400 hover:bg-emerald-950/40 font-semibold rounded-xl text-xs sm:text-sm"
+                        >
+                            <Wrench size={16} className="mr-1.5 text-emerald-400" />
+                            Controle de Revisões
+                        </Button>
+                        <Button
                             onClick={() => { setSelectedOrder(undefined); setIsFormModalOpen(true); }}
                             className="col-span-2 sm:col-span-1 h-10 bg-seguranca-red hover:bg-seguranca-darkred font-bold text-white shadow-lg shadow-red-900/30 rounded-xl text-xs sm:text-sm"
                         >

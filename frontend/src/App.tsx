@@ -128,6 +128,7 @@ const Garagens = lazy(() => import('@/pages/Garagens'));
 const Lavajato = lazy(() => import('@/pages/manutencao/Lavajato'));
 const GestaoCertificacoesCFME = lazy(() => import('@/pages/manutencao/GestaoCertificacoesCFME'));
 const GestaoLaudosInspecao = lazy(() => import('@/pages/manutencao/GestaoLaudosInspecao'));
+const ControleRevisoesPage = lazy(() => import('@/pages/manutencao/ControleRevisoesPage'));
 const TransportOperationalDashboardPage = lazy(() => import('@/pages/fretamento/TransportOperationalDashboardPage'));
 const TrafficManagementDashboard = lazy(() => import('@/pages/fretamento/TrafficManagementDashboard'));
 const RoutesAndPoints = lazy(() => import('@/pages/fretamento/RoutesAndPoints'));
@@ -1079,6 +1080,14 @@ function App() {
                         </ProtectedRoute>
                       } />
                       <Route path="/manutencao/laudos-inspecao" element={<Navigate to="/manutencao/laudos" replace />} />
+                      <Route path="/manutencao/controle-revisoes" element={
+                        <ProtectedRoute requiredPermissions={['EQUIPMENTS_READ']}>
+                          <Suspense fallback={<LoadingSpinner />}>
+                            <ControleRevisoesPage />
+                          </Suspense>
+                        </ProtectedRoute>
+                      } />
+                      <Route path="/manutencao/revisoes" element={<Navigate to="/manutencao/controle-revisoes" replace />} />
                       <Route path="/gestao-trafego/painel-operacional" element={
                         <ProtectedRoute>
                           <Suspense fallback={<LoadingSpinner />}>

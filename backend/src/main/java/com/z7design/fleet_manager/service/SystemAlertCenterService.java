@@ -51,7 +51,10 @@ public class SystemAlertCenterService {
 
     @Transactional(readOnly = true)
     public SystemAlertCenterResponseDTO getAlertsForUser(User user, String moduleFilter) {
-        UUID companyId = user != null ? user.getCompanyId() : null;
+        // Tenant da requisição (claim do JWT) tem precedência sobre o companyId do objeto User.
+        UUID companyId = com.z7design.fleet_manager.tenant.TenantContext.get() != null
+                ? com.z7design.fleet_manager.tenant.TenantContext.get()
+                : (user != null ? user.getCompanyId() : null);
         ScopeContext scope = resolveScope(user);
 
         List<SystemAlertItemDTO> collected = new ArrayList<>();
@@ -783,7 +786,12 @@ public class SystemAlertCenterService {
         ctx.userName = user.getName();
 
         Set<String> roleNames = new HashSet<>();
-        if (user.getRoles() != null) {
+        String activeRole = com.z7design.fleet_manager.tenant.TenantContext.getActiveRole();
+        if (activeRole != null && !activeRole.isBlank()) {
+            // Perfil escolhido no login define o escopo; um motorista que também é
+            // encarregado continua vendo apenas seus alertas quando atua como motorista.
+            roleNames.add(activeRole.toUpperCase(java.util.Locale.ROOT));
+        } else if (user.getRoles() != null) {
             user.getRoles().forEach(r -> {
                 if (r.getName() != null) roleNames.add(r.getName().toUpperCase());
             });
@@ -800,6 +808,35 @@ public class SystemAlertCenterService {
         boolean isFinancial = roleNames.stream().anyMatch(rn ->
                 rn.contains("FINANC") || rn.contains("CONTAB") || rn.contains("FISCAL") || rn.contains("FATUR"));
         boolean isDriver = roleNames.stream().anyMatch(rn -> rn.contains("MOTORISTA"));
+        boolean selfOnlyProfile = roleNames.stream().anyMatch(rn ->
+                rn.contains("MOTORISTA") || rn.contains("MECANICO")
+                        || rn.equals("COLABORADOR") || rn.equals("EMPLOYEE"));
+
+        if (selfOnlyProfile) {
+            // Funcionários (motorista, mecânico, colaborador) veem somente alertas
+            // relacionados a eles mesmos — nunca da empresa inteira.
+            ctx.includeVehicles = true;
+            ctx.includeDrivers = true;
+            ctx.includeRh = false;
+            ctx.includeFinancial = false;
+            ctx.includeCompany = false;
+            ctx.driverOnlySelf = true;
+            ctx.selfEmployee = employeeRepository.findByUserIdGlobal(user.getId()).orElse(null);
+            ctx.selfDriver = driverRepository.findByUserIdGlobal(user.getId()).orElse(null);
+            if (ctx.selfEmployee != null) {
+                try {
+                    List<Schedule> schedules = scheduleRepository.findByEmployeeIdsOrNameWithRelations(
+                            List.of(ctx.selfEmployee.getId()),
+                            ctx.selfEmployee.getName() != null ? ctx.selfEmployee.getName() : "");
+                    for (Schedule s : schedules) {
+                        if (s.getVehicle() != null && s.getVehicle().getId() != null) {
+                            ctx.driverVehicleIds.add(s.getVehicle().getId());
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+            return ctx;
+        }
 
         if (isAdminOrBoard) {
             ctx.includeVehicles = true;

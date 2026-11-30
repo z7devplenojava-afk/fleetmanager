@@ -21,6 +21,7 @@ import com.z7design.fleet_manager.dto.AuthenticationResponse;
 import com.z7design.fleet_manager.dto.EmpresaResponse;
 import com.z7design.fleet_manager.dto.RegisterRequest;
 import com.z7design.fleet_manager.dto.RefreshTokenRequest;
+import com.z7design.fleet_manager.dto.SelectProfileRequest;
 import com.z7design.fleet_manager.dto.UserResponse;
 import com.z7design.fleet_manager.model.Company;
 import com.z7design.fleet_manager.model.User;
@@ -57,6 +58,7 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     private final LgpdConsentService lgpdConsentService;
     private final TwoFactorAuthService twoFactorAuthService;
     private final UserCompanyResolver userCompanyResolver;
+    private final UserFunctionalityService userFunctionalityService;
 
     @Override
     @Transactional
@@ -297,6 +299,7 @@ public class AuthenticationServiceImpl implements AuthenticationService {
                     .refreshToken(refreshToken)
                     .user(buildUserResponse(user, roles, customPermissions))
                     .empresa(buildEmpresaResponse(user, request.getCompanyId()))
+                    .availableProfiles(roles)
                     .requiresLgpdConsent(requiresLgpdConsent)
                     .requires2FA(requires2FA)
                     .requiresPasswordChange(requiresPasswordChange)
@@ -322,8 +325,18 @@ public class AuthenticationServiceImpl implements AuthenticationService {
             // de login) não pode ser usado aqui
             if (jwtService.isTokenValid(refreshToken, userDetails, JwtService.TOKEN_TYPE_REFRESH)) {
                 User user = (User) userDetails; // Cast to your User model if necessary
-                String accessToken = jwtService.generateToken(user);
-                String newRefreshToken = jwtService.generateRefreshToken(user);
+                // Preserva o perfil e a empresa escolhidos no login ao renovar o token.
+                java.util.Map<String, Object> refreshClaims = new java.util.HashMap<>();
+                String activeRole = jwtService.extractRole(refreshToken);
+                if (activeRole != null && !activeRole.isBlank()) {
+                    refreshClaims.put(JwtService.CLAIM_ROLE, activeRole);
+                }
+                UUID refreshCompanyId = jwtService.extractEmpresaId(refreshToken);
+                if (refreshCompanyId != null) {
+                    refreshClaims.put(JwtService.CLAIM_EMPRESA_ID, refreshCompanyId.toString());
+                }
+                String accessToken = jwtService.generateToken(refreshClaims, user);
+                String newRefreshToken = jwtService.generateRefreshToken(user, activeRole);
 
                 // Buscar permissões customizadas
                 java.util.List<String> customPermissions = customPermissionService.getActivePermissions(user.getId());
@@ -341,6 +354,49 @@ public class AuthenticationServiceImpl implements AuthenticationService {
             }
         }
         throw new RuntimeException("Invalid Refresh Token");
+    }
+
+    @Override
+    public AuthenticationResponse selectProfile(SelectProfileRequest request, Authentication authentication) {
+        User user = getCurrentUser(authentication);
+        if (user == null) {
+            throw new IllegalArgumentException("Usuário não autenticado");
+        }
+        String selectedRole = request != null ? request.getRole() : null;
+        if (selectedRole == null || selectedRole.isBlank()) {
+            throw new IllegalArgumentException("Perfil não informado");
+        }
+
+        boolean allowed = user.getRoles() != null && user.getRoles().stream()
+                .filter(java.util.Objects::nonNull)
+                .anyMatch(r -> r.getName() != null
+                        && r.getName().trim().equalsIgnoreCase(selectedRole.trim()));
+        if (!allowed) {
+            throw new IllegalArgumentException("Perfil não disponível para este usuário: " + selectedRole);
+        }
+
+        UUID companyId = request.getCompanyId();
+        validateUserCompanyAccess(user, companyId);
+
+        java.util.Map<String, Object> claims = new java.util.HashMap<>();
+        claims.put(JwtService.CLAIM_ROLE, selectedRole.trim().toUpperCase(java.util.Locale.ROOT));
+        if (companyId != null) {
+            claims.put(JwtService.CLAIM_EMPRESA_ID, companyId.toString());
+        }
+        String token = jwtService.generateToken(claims, user);
+
+        java.util.List<String> userRoles = user.getRoles() != null
+                ? user.getRoles().stream().map(Role::getName).collect(Collectors.toList())
+                : java.util.Collections.emptyList();
+        java.util.List<String> customPermissions = customPermissionService.getActivePermissions(user.getId());
+
+        return AuthenticationResponse.builder()
+                .token(token)
+                .refreshToken(jwtService.generateRefreshToken(user, selectedRole.trim().toUpperCase(java.util.Locale.ROOT)))
+                .user(buildUserResponse(user, userRoles, customPermissions))
+                .empresa(buildEmpresaResponse(user, companyId))
+                .availableProfiles(userRoles)
+                .build();
     }
 
     @Override
@@ -624,6 +680,7 @@ public class AuthenticationServiceImpl implements AuthenticationService {
                 .fullName(user.getName())
                 .roles(effectiveRoles)
                 .customPermissions(customPermissions)
+                .enabledFunctionalities(userFunctionalityService.getEnabledFunctionalityKeys(user.getId()))
                 .employeeId(employeeId)
                 .position(position)
                 .department(department)

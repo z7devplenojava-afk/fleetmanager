@@ -29,7 +29,8 @@ import {
   Lock,
   Unlock,
   ShieldOff,
-  FileText
+  FileText,
+  Settings2
 } from 'lucide-react';
 import { useGSAP } from '@/hooks/use-gsap';
 import { UserViewModal } from '@/components/usuarios/UserViewModal';
@@ -37,6 +38,7 @@ import { UserEditModal } from '@/components/usuarios/UserEditModal';
 import { UserDeleteDialog } from '@/components/usuarios/UserDeleteDialog';
 import { UserCreateModal } from '@/components/usuarios/UserCreateModal';
 import { UserReportModal } from '@/components/usuarios/UserReportModal';
+import { UserFunctionalitiesModal } from '@/components/usuarios/UserFunctionalitiesModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { getRoleDisplayName, getRoleColor, USER_ROLE_LIST } from '@/utils/permissions';
@@ -70,6 +72,7 @@ const Usuarios: React.FC = () => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [functionalityTarget, setFunctionalityTarget] = useState<User | null>(null);
 
   // Estados de seleção em massa
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
@@ -833,6 +836,17 @@ const Usuarios: React.FC = () => {
                                 <Edit className="h-4 w-4" />
                               </Button>
                             )}
+                            {canManageUser(user) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setFunctionalityTarget(user)}
+                                title="Funcionalidades"
+                                className="h-8 w-8 p-0 text-muted-foreground hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-950/40 rounded-lg transition-colors"
+                              >
+                                <Settings2 className="h-4 w-4" />
+                              </Button>
+                            )}
                             {canManageUser(user) && String(user.id) !== String(currentUser?.id) && (
                               <Button
                                 variant="ghost"
@@ -875,6 +889,16 @@ const Usuarios: React.FC = () => {
         }}
         onSave={handleUserUpdated}
       />
+
+      {functionalityTarget && (
+        <UserFunctionalitiesModal
+          open={!!functionalityTarget}
+          onClose={() => setFunctionalityTarget(null)}
+          userId={functionalityTarget.id}
+          userName={functionalityTarget.name || functionalityTarget.username || 'usuário'}
+          onSaved={loadUsers}
+        />
+      )}
 
       <UserDeleteDialog
         user={selectedUser}

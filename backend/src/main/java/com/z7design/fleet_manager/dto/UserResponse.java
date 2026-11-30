@@ -17,6 +17,7 @@ public class UserResponse {
     private String fullName;
     private List<String> roles;
     private List<String> customPermissions; // Permissões customizadas concedidas pelo SUPER_ADMIN
+    private java.util.Map<String, Boolean> enabledFunctionalities; // Funcionalidades habilitadas pelo administrador
     private java.util.UUID employeeId;
     private String position;
     private String department;

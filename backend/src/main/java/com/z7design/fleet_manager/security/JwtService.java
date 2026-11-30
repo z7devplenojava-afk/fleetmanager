@@ -69,6 +69,17 @@ public class JwtService {
         }
     }
 
+    /** Perfil (role) ativo escolhido pelo usuário no login; nulo em tokens antigos. */
+    public String extractRole(String token) {
+        try {
+            Object claim = extractClaim(token, c -> c.get(CLAIM_ROLE));
+            return claim == null ? null : String.valueOf(claim);
+        } catch (Exception e) {
+            log.debug("Role não presente no token: {}", e.getMessage());
+            return null;
+        }
+    }
+
     public UUID extractUserId(String token) {
         try {
             Object claim = extractClaim(token, c -> c.get(CLAIM_USER_ID));
@@ -114,9 +125,18 @@ public class JwtService {
     }
 
     public String generateRefreshToken(User user) {
-        // SEGURANÇA: refresh token marcado com typ=refresh e validade própria
-        return generateToken(new HashMap<>(Map.of(CLAIM_TOKEN_TYPE, TOKEN_TYPE_REFRESH)), user,
-                jwtConfig.getRefreshTokenExpiration());
+        return generateRefreshToken(user, null);
+    }
+
+    public String generateRefreshToken(User user, String activeRole) {
+        // SEGURANÇA: refresh token marcado com typ=refresh e validade própria.
+        // O perfil ativo é preservado para que o refresh não reative todas as roles.
+        Map<String, Object> claims = new HashMap<>();
+        claims.put(CLAIM_TOKEN_TYPE, TOKEN_TYPE_REFRESH);
+        if (activeRole != null && !activeRole.isBlank()) {
+            claims.put(CLAIM_ROLE, activeRole);
+        }
+        return generateToken(claims, user, jwtConfig.getRefreshTokenExpiration());
     }
 
     public String generateToken(
@@ -133,11 +153,12 @@ public class JwtService {
             claims.putIfAbsent(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS);
             Company company = userCompanyResolver.resolveCompany(user).orElse(null);
             if (company != null && company.getId() != null) {
-                claims.put(CLAIM_EMPRESA_ID, company.getId().toString());
+                // Perfil/empresa escolhidos no login têm precedência sobre o padrão do usuário.
+                claims.putIfAbsent(CLAIM_EMPRESA_ID, company.getId().toString());
             }
             if (user.getRoles() != null && !user.getRoles().isEmpty()) {
                 String firstRole = user.getRoles().iterator().next().getName();
-                claims.put(CLAIM_ROLE, firstRole);
+                claims.putIfAbsent(CLAIM_ROLE, firstRole);
             }
 
             log.info("Gerando token para usuário: {}, expira em: {} ({} ms)", user.getUsername(), expiryDate,

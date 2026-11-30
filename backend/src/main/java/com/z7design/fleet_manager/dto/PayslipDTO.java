@@ -2,6 +2,7 @@ package com.z7design.fleet_manager.dto;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.UUID;
 import com.z7design.fleet_manager.model.Payslip;
@@ -29,6 +30,8 @@ public class PayslipDTO {
     private String status;
     private LocalDate createdAt;
     private String observations;
+    private Boolean signed;
+    private LocalDateTime signedAt;
 
     public static PayslipDTO fromEntity(Payslip payslip) {
         if (payslip == null) return null;
@@ -47,7 +50,9 @@ public class PayslipDTO {
                 .workedDays(30)
                 .absentDays(0)
                 .overtimeHours(0)
-                .status("ENVIADO")
+                .status(Boolean.TRUE.equals(payslip.getSigned()) ? "ASSINADO" : "ENVIADO")
+                .signed(Boolean.TRUE.equals(payslip.getSigned()))
+                .signedAt(payslip.getSignedAt())
                 .createdAt(processedDate)
                 .observations(payslip.getFileName())
                 .build();

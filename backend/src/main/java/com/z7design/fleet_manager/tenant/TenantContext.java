@@ -13,6 +13,7 @@ public final class TenantContext {
 
     private static final ThreadLocal<UUID> EMPRESA = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> IMPERSONATING = new ThreadLocal<>();
+    private static final ThreadLocal<String> ACTIVE_ROLE = new ThreadLocal<>();
 
     private TenantContext() {
     }
@@ -42,8 +43,18 @@ public final class TenantContext {
         return get();
     }
 
+    /** Perfil ativo selecionado no login (motorista, mecânico, administrador, etc.). */
+    public static void setActiveRole(String role) {
+        ACTIVE_ROLE.set(role);
+    }
+
+    public static String getActiveRole() {
+        return ACTIVE_ROLE.get();
+    }
+
     public static void clear() {
         EMPRESA.remove();
         IMPERSONATING.remove();
+        ACTIVE_ROLE.remove();
     }
 }

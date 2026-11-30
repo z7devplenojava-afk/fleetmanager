@@ -224,6 +224,8 @@ export interface User {
   requiresPasswordChange?: boolean;
   pendingFirstAccess?: boolean;
   requiresLgpdConsent?: boolean;
+  /** Funcionalidades habilitadas pelo administrador (id -> habilitada). */
+  enabledFunctionalities?: Record<string, boolean>;
   companyId?: string;
   companyName?: string;
   clientId?: string;
@@ -256,6 +258,9 @@ export interface AuthContextType {
   empresa: EmpresaInfo | null;
   profile?: any;
   login: (email: string, password: string, companyId?: string) => Promise<void>;
+  /** Perfis disponíveis após login com mais de uma role (modal de escolha). */
+  pendingProfiles?: string[];
+  selectProfile?: (role: string) => Promise<void>;
   logout: () => void;
   signOut: () => void;
   isLoading: boolean;

@@ -9,6 +9,7 @@ import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
 import holeriteService, { Holerite } from '@/services/holeriteService';
 import { Loader2, Calendar, Download, Eye, FileText } from 'lucide-react';
+import { PayslipSignModal } from '@/components/holerites/PayslipSignModal';
 
 const monthNames: Record<number, string> = {
   1: 'Janeiro',
@@ -32,6 +33,7 @@ const MeusHoleritesContent: React.FC = () => {
   const [holerites, setHolerites] = useState<Holerite[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [signTarget, setSignTarget] = useState<{ id: string; fileName: string } | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -200,10 +202,10 @@ const MeusHoleritesContent: React.FC = () => {
                                   variant="outline"
                                   size="sm"
                                   className="border-gray-600 text-gray-100 hover:bg-gray-800"
-                                  onClick={() => handleView(item.fileName)}
+                                  onClick={() => setSignTarget({ id: item.id, fileName: item.fileName })}
                                 >
                                   <Eye className="w-4 h-4 mr-1" />
-                                  Visualizar
+                                  Visualizar / Assinar
                                 </Button>
                                 <Button
                                   size="sm"
@@ -226,6 +228,20 @@ const MeusHoleritesContent: React.FC = () => {
           })}
         </div>
       )}
+
+      {signTarget && (
+        <PayslipSignModal
+          open={!!signTarget}
+          onClose={() => setSignTarget(null)}
+          payslipId={signTarget.id}
+          fileName={signTarget.fileName}
+          signerName={holerites.find((h) => h.id === signTarget.id)?.employeeName}
+          onFinished={() => {
+            setSignTarget(null);
+            load();
+          }}
+        />
+      )}
     </StandardLayout>
   );
 };
@@ -238,8 +254,19 @@ const MeusHolerites: React.FC = () => {
   }
 
   const normalizedRole = (user.role ?? '').replace(/^ROLE_/, '').toUpperCase();
+  const employeeProfiles = [
+    'COLABORADOR',
+    'EMPLOYEE',
+    'MOTORISTA',
+    'MECANICO',
+    'AUXILIAR_MECANICO',
+    'ENCARREGADO_DE_TRANSPORTES',
+    'ENCARREGADO_TRANSPORTES',
+    'OPERACIONAL',
+    'GESTOR_OPERACIONAL',
+  ];
 
-  if (normalizedRole !== 'COLABORADOR') {
+  if (!employeeProfiles.includes(normalizedRole)) {
     return <Navigate to="/holerites" replace />;
   }
 

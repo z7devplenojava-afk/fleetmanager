@@ -28,6 +28,7 @@ interface AuthProviderProps {
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
+  const [pendingProfiles, setPendingProfiles] = useState<string[]>([]);
   const [empresa, setEmpresa] = useState<EmpresaInfo | null>(null);
   const [profile, setProfile] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -326,6 +327,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           userRoles = [response.data.user.role];
         }
       }
+      // Perfis disponíveis para este CPF/matrícula (o backend envia a lista explícita).
+      const availableProfiles: string[] =
+        Array.isArray(response.data?.availableProfiles) && response.data.availableProfiles.length > 0
+          ? response.data.availableProfiles
+          : userRoles;
+      const needsProfileSelection = availableProfiles.length > 1;
+
       // Definir o role principal por prioridade
       const rolePriority: UserRole[] = [
         'SUPER_ADMIN',
@@ -440,6 +448,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         employeeId: response.data.user?.employeeId || response.data.employeeId,
         firstAccessCompleted: response.data.user?.firstAccessCompleted ?? response.data.firstAccessCompleted ?? false,
         requiresLgpdConsent: response.data?.requiresLgpdConsent === true,
+        enabledFunctionalities: response.data?.user?.enabledFunctionalities || {},
         isDriver: isDriver,
         passengerId: response.data.user?.passengerId,
         passengerCategory: response.data.user?.passengerCategory,
@@ -547,6 +556,16 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       // Navegar após um microtick para garantir que o React processou os setState
       await new Promise(resolve => setTimeout(resolve, 50));
+
+      // Mais de um perfil: mantém a sessão autenticada, mas espera o usuário
+      // escolher qual perfil quer usar antes de direcionar à área correspondente.
+      if (needsProfileSelection) {
+        setPendingProfiles(availableProfiles);
+        setIsLoading(false);
+        console.log('⏸️ Login: múltiplos perfis detectados, aguardando escolha:', availableProfiles);
+        return;
+      }
+
       console.log('🚀 Navegando para:', destination);
       navigate(destination);
     } catch (error: any) {
@@ -689,6 +708,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           active: response.data.active !== undefined ? response.data.active : userData.active,
           roles: rolesFromServer.length > 0 ? rolesFromServer : userData.roles,
           role: primaryRole,
+          enabledFunctionalities: response.data.enabledFunctionalities || userData.enabledFunctionalities || {},
           position: position,
           department: department,
           isDriver: isDriver,
@@ -777,11 +797,52 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     localStorage.setItem('user', JSON.stringify(updatedUser));
   };
 
+  /** Confirma o perfil escolhido e direciona para a área correspondente. */
+  const selectProfile = async (role: string) => {
+    if (!user) throw new Error('Usuário não autenticado');
+    setIsLoading(true);
+    try {
+      const response = await api.post('/auth/select-profile', {
+        role,
+        companyId: empresa?.id,
+      });
+      const data = response.data;
+      if (data?.token) localStorage.setItem('token', data.token);
+      if (data?.refreshToken) localStorage.setItem('refreshToken', data.refreshToken);
+
+      const selectedRole = (data?.user?.role || role) as UserRole;
+      const selectedRoles: string[] = Array.isArray(data?.user?.roles) ? data.user.roles : (user.roles || []);
+      const isDriver = isDriverUser({ role: selectedRole, roles: selectedRoles, position: user.position });
+      const updatedUser: User = {
+        ...user,
+        role: selectedRole,
+        roles: selectedRoles,
+        permissions: generatePermissions(selectedRole),
+        enabledFunctionalities: data?.user?.enabledFunctionalities || user.enabledFunctionalities || {},
+        isDriver,
+      };
+      setUser(updatedUser);
+      localStorage.setItem('user', JSON.stringify(updatedUser));
+      setPendingProfiles([]);
+      clearTenantCache();
+      queryClient.clear();
+      setIsLoading(false);
+      const route = getDashboardRouteForRole(selectedRole, updatedUser);
+      console.log('🚀 Perfil selecionado:', selectedRole, '→', route);
+      navigate(route);
+    } catch (error: any) {
+      setIsLoading(false);
+      throw new Error(error?.response?.data?.error || error?.message || 'Falha ao selecionar perfil');
+    }
+  };
+
   const value: AuthContextType = {
     user,
     empresa,
     profile,
     login,
+    pendingProfiles,
+    selectProfile,
     logout,
     signOut,
     isLoading,

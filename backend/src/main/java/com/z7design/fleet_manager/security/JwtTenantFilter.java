@@ -89,6 +89,10 @@ public class JwtTenantFilter extends OncePerRequestFilter {
                             TenantContext.set(empresaId);
                             log.debug("TenantContext definido para empresaId: {}", empresaId);
                         }
+                        String activeRole = jwtService.extractRole(jwt);
+                        if (activeRole != null && !activeRole.isBlank()) {
+                            TenantContext.setActiveRole(activeRole);
+                        }
                     } catch (Exception e) {
                         log.debug("Não foi possível extrair empresaId do token: {}", e.getMessage());
                     }

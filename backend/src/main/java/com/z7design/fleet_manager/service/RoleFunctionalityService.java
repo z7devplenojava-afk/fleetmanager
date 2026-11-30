@@ -47,7 +47,7 @@ public class RoleFunctionalityService {
     /**
      * Define funcionalidades especÃ­ficas por ROLE
      */
-    private List<Functionality> getFunctionalitiesForRole(String role) {
+    public List<Functionality> getFunctionalitiesForRole(String role) {
         return switch (role.toUpperCase()) {
             case "SUPER_ADMIN" -> Arrays.asList(
                 // Dashboard e VisÃ£o Geral

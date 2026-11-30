@@ -311,6 +311,18 @@ class HoleriteService {
     }
   }
 
+  /** Assina digitalmente o holerite com a assinatura desenhada (data URI). */
+  async signHolerite(id: string, signature: string): Promise<any> {
+    const response = await api.post(`/payslips/${id}/sign`, { signature });
+    return response.data;
+  }
+
+  /** PDF com a assinatura carimbada (somente após assinatura registrada). */
+  async downloadSignedHolerite(id: string): Promise<Blob> {
+    const response = await api.get(`/payslips/${id}/signed-pdf`, { responseType: 'blob' });
+    return response.data;
+  }
+
   // Download de holerite por fileName (fallback - pode retornar holerite errado se houver múltiplos)
   async downloadHolerite(fileName: string): Promise<Blob> {
     try {
@@ -527,4 +539,5 @@ class HoleriteService {
   }
 }
 
-export default new HoleriteService();
+export const holeriteService = new HoleriteService();
+export default holeriteService;

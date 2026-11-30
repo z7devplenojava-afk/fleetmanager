@@ -2114,6 +2114,11 @@ export function DynamicSidebar() {
     const allowedSet = ROLE_ALLOWED_ITEM_IDS[normalizedRole];
 
     const filtered = allMenuItems.filter(item => {
+      // Funcionalidades desabilitadas pelo administrador da empresa não aparecem no menu.
+      const toggles = user.enabledFunctionalities || {};
+      if (Object.prototype.hasOwnProperty.call(toggles, item.id) && toggles[item.id] === false) {
+        return false;
+      }
       if (item.id === 'ponto-eletronico') {
         const isExternalClient = normalizedRole === 'CLIENTE' || normalizedRole === 'CLIENT_USER';
         if (!isExternalClient) return true;

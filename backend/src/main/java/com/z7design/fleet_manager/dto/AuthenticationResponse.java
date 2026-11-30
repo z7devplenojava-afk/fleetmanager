@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Data
 @Builder
 @AllArgsConstructor
@@ -14,6 +16,9 @@ public class AuthenticationResponse {
     private String refreshToken;
     private UserResponse user;
     private EmpresaResponse empresa;
+
+    /** Perfis (roles) disponíveis para este CPF/matrícula na empresa. */
+    private List<String> availableProfiles;
 
     // Flags de primeiro acesso e seguranÃ§a
     private Boolean requiresLgpdConsent;

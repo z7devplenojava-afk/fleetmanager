@@ -85,6 +85,26 @@ public class Payslip {
     
     @Column(name = "arquivo_caminho", length = 500)
     private String arquivoCaminho;
+
+    // Assinatura do funcionário após o processamento do holerite
+    @Column(name = "signed")
+    @Builder.Default
+    private Boolean signed = false;
+
+    @Column(name = "signed_by")
+    private UUID signedBy;
+
+    @Column(name = "signed_at")
+    private LocalDateTime signedAt;
+
+    @Column(name = "signature_data", columnDefinition = "TEXT")
+    private String signatureData;
+
+    @Column(name = "signature_hash", length = 64)
+    private String signatureHash;
+
+    @Column(name = "signature_ip", length = 50)
+    private String signatureIp;
     
     @PrePersist
     protected void onCreate() {

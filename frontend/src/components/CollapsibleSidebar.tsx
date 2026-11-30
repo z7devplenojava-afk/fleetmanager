@@ -144,6 +144,7 @@ const manutencaoMenuItems = [
   { icon: Droplets, text: 'Lavajato', to: '/manutencao/lavajato', id: 'lavajato' },
   { icon: Award, text: 'Certificações CFME', to: '/manutencao/certificacoes-cfme', id: 'gestao-certificacoes-cfme' },
   { icon: FileText, text: 'Laudos de Inspeção', to: '/manutencao/laudos', id: 'gestao-laudos-inspecao' },
+  { icon: ClipboardList, text: 'Controle de Revisões & Tacógrafos', to: '/manutencao/controle-revisoes', id: 'controle-revisoes' },
 ];
 
 // Módulo de Mobilização (Novo)
@@ -642,6 +643,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
     'mobilizacao-transportes',
@@ -662,6 +664,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
     'mobilizacao-transportes',
@@ -830,6 +833,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
   ]),
@@ -857,6 +861,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
   ]),
@@ -876,6 +881,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
   ]),
@@ -905,6 +911,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
   ]),
@@ -925,6 +932,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
   ]),
@@ -945,6 +953,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
   ]),
@@ -965,6 +974,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
   ]),
@@ -983,6 +993,7 @@ const ROLE_ALLOWED_ITEM_IDS: Partial<Record<UserRole, Set<string>>> = {
     'lavajato',
     'gestao-certificacoes-cfme',
     'gestao-laudos-inspecao',
+    'controle-revisoes',
     'chat-interno',
     'mensagens',
   ]),
@@ -1936,6 +1947,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       return items;
     }
     return items.filter(item => {
+      // Funcionalidades desabilitadas pelo administrador da empresa não aparecem no menu.
+      const toggles = user?.enabledFunctionalities || {};
+      if (Object.prototype.hasOwnProperty.call(toggles, item.id) && toggles[item.id] === false) {
+        return false;
+      }
       // O Ponto Eletrônico deve ficar disponível universalmente para todos os funcionários
       if (item.id === 'ponto-eletronico') {
         const isExternalClient = userRoles.length > 0 && userRoles.every(r => r === 'CLIENTE' || r === 'CLIENT_USER');
@@ -1962,7 +1978,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       }
       return allowedItemIds.has(item.id);
     });
-  }, [allowedItemIds, userRoles]);
+  }, [allowedItemIds, userRoles, user?.enabledFunctionalities]);
 
   const handleProfileClick = () => {
     setIsProfileModalOpen(true);

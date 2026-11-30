@@ -6,6 +6,13 @@ import Logo from '../components/Logo';
 import { useAuth } from '@/contexts/AuthContext';
 import { resolveCompanyLogoUrl } from '@/utils/logoUtils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -20,7 +27,7 @@ import { VLibrasWidget } from '@/components/accessibility/VLibrasWidget';
 const Login = () => {
   useGSAP();
   const navigate = useNavigate();
-  const { user, login, logout } = useAuth();
+  const { user, login, logout, pendingProfiles, selectProfile } = useAuth();
   const { toast } = useToast();
   const isSubmitting = useRef(false);
 
@@ -43,6 +50,8 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [selectingProfile, setSelectingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
 
   useEffect(() => {
@@ -57,7 +66,7 @@ const Login = () => {
 
   useEffect(() => {
     // Se o usuário tentar acessar /login enquanto autenticado e NÃO estiver submetendo login:
-    if (user && !loading && !isSubmitting.current) {
+    if (user && !loading && !isSubmitting.current && (pendingProfiles?.length || 0) <= 1) {
       const isSuperAdmin = (user.role ?? '').toUpperCase().includes('SUPER_ADMIN');
       const isPendingCredentials = !isSuperAdmin && (
         !user.firstAccessCompleted || 
@@ -83,7 +92,7 @@ const Login = () => {
       const destination = getDashboardRouteForRole(user.role, user);
       navigate(destination, { replace: true });
     }
-  }, [user, navigate, loading, logout]);
+  }, [user, navigate, loading, logout, pendingProfiles]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,6 +181,38 @@ const Login = () => {
     } finally {
       setLoading(false);
       isSubmitting.current = false;
+    }
+  };
+
+  const profileLabel = (role: string) => {
+    const labels: Record<string, string> = {
+      MOTORISTA: 'Motorista',
+      MECANICO: 'Mecânico',
+      AUXILIAR_MECANICO: 'Auxiliar de Mecânica',
+      ENCARREGADO_DE_TRANSPORTES: 'Encarregado de Transportes',
+      ENCARREGADO_TRANSPORTES: 'Encarregado de Transportes',
+      GESTOR_DE_MANUTENCAO: 'Gestor de Manutenção',
+      MANUTENCAO: 'Manutenção',
+      COLABORADOR: 'Colaborador',
+      ADMIN: 'Administrador',
+      COMPANY_ADMIN: 'Administrador da Empresa',
+      SUPER_ADMIN: 'Super Administrador',
+      RH: 'Recursos Humanos',
+      FINANCEIRO: 'Financeiro',
+      OPERACIONAL: 'Operacional',
+    };
+    return labels[role] || role.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  };
+
+  const handleSelectProfile = async (role: string) => {
+    setSelectingProfile(true);
+    setProfileError('');
+    try {
+      await selectProfile?.(role);
+    } catch (err: any) {
+      setProfileError(err?.message || 'Não foi possível selecionar o perfil.');
+    } finally {
+      setSelectingProfile(false);
     }
   };
 
@@ -357,6 +398,40 @@ const Login = () => {
           </p>
         </div>
       </div>
+
+      <Dialog open={(pendingProfiles?.length || 0) > 1} onOpenChange={() => { /* escolha obrigatória */ }}>
+        <DialogContent className="max-w-md bg-seguranca-graphite border-gray-700 text-white">
+          <DialogHeader>
+            <DialogTitle>Escolha o perfil de acesso</DialogTitle>
+            <DialogDescription className="text-gray-400">
+              Este CPF possui mais de um perfil na empresa. Selecione com qual você deseja entrar.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 pt-2">
+            {(pendingProfiles || []).map((role) => (
+              <Button
+                key={role}
+                type="button"
+                variant="outline"
+                disabled={selectingProfile}
+                onClick={() => handleSelectProfile(role)}
+                className="w-full justify-start h-12 bg-gray-900/60 border-gray-700 text-white hover:bg-red-950/40 hover:border-red-600"
+              >
+                <Shield className="h-4 w-4 mr-3 text-red-400" />
+                {profileLabel(role)}
+              </Button>
+            ))}
+          </div>
+
+          {profileError && (
+            <p className="text-sm text-red-400 pt-2">{profileError}</p>
+          )}
+          {selectingProfile && (
+            <p className="text-xs text-gray-400 pt-2">Abrindo área do perfil...</p>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 };

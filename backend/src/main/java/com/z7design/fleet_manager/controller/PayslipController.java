@@ -4,12 +4,16 @@ import com.z7design.fleet_manager.dto.CompanyTypeOrganizationResponse;
 import com.z7design.fleet_manager.dto.EnvioRequest;
 import com.z7design.fleet_manager.dto.PayslipOrganizationResponse;
 import com.z7design.fleet_manager.dto.PayslipProcessedFileResponse;
+import com.z7design.fleet_manager.dto.PayslipDTO;
+import com.z7design.fleet_manager.dto.SignPayslipRequest;
 import com.z7design.fleet_manager.model.Payslip;
+import com.z7design.fleet_manager.model.User;
 import com.z7design.fleet_manager.repository.PayslipRepository;
 import com.z7design.fleet_manager.service.PayslipProcessingService;
 import com.z7design.fleet_manager.service.PayslipService;
 import com.z7design.fleet_manager.service.ExtractDataHoleritesService;
 import com.z7design.fleet_manager.util.AuthenticatedCpfResolver;
+import com.z7design.fleet_manager.tenant.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +41,7 @@ import java.nio.file.Paths;
 import java.util.Collections;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import jakarta.servlet.http.HttpServletRequest;
 
 @RestController
 @RequestMapping("/api/payslips")
@@ -51,6 +56,23 @@ public class PayslipController {
     private final PayslipProcessingService payslipProcessingService;
     private final ExtractDataHoleritesService extractDataHoleritesService;
     private final AuthenticatedCpfResolver authenticatedCpfResolver;
+
+    /**
+     * Perfis de funcionário (motorista, mecânico, colaborador, encarregado) enxergam
+     * apenas os próprios holerites. Perfis administrativos/RH/financeiro mantêm visão geral.
+     */
+    private boolean isEmployeeSelfProfile(Authentication auth) {
+        if (auth == null) return false;
+        String activeRole = TenantContext.getActiveRole();
+        if (activeRole != null && !activeRole.isBlank()) {
+            String role = activeRole.toUpperCase(java.util.Locale.ROOT);
+            return !(role.contains("ADMIN") || role.contains("SUPER") || role.contains("RH")
+                    || role.contains("DEPARTAMENTO") || role.contains("FINANC")
+                    || role.contains("CONTAB") || role.contains("FISCAL"));
+        }
+        return auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_COLABORADOR".equals(a.getAuthority()));
+    }
 
     // ==================== ENDPOINTS UNIFICADOS ====================
 
@@ -398,10 +420,10 @@ public class PayslipController {
         try {
         log.info("ðŸ” Iniciando busca de todos os payslips...");
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean isColaborador = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_COLABORADOR"));
+        boolean isSelfProfile = isEmployeeSelfProfile(auth);
         Optional<String> resolvedCpf = authenticatedCpfResolver.resolve(auth);
         List<Payslip> payslips;
-        if (isColaborador) {
+        if (isSelfProfile) {
             if (resolvedCpf.isEmpty()) {
                 log.warn("âš ï¸ NÃ£o foi possÃ­vel determinar o CPF do colaborador {}", auth.getName());
                 payslips = Collections.emptyList();
@@ -443,12 +465,12 @@ public class PayslipController {
                 return ResponseEntity.ok(emptyResponse);
             }
             
-            boolean isColaborador = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_COLABORADOR"));
+            boolean isSelfProfile = isEmployeeSelfProfile(auth);
             Optional<String> resolvedCpf = authenticatedCpfResolver.resolve(auth);
 
             List<Payslip> payslips;
             try {
-                if (isColaborador) {
+                if (isSelfProfile) {
                     if (resolvedCpf.isEmpty()) {
                         log.warn("âš ï¸ NÃ£o foi possÃ­vel determinar o CPF do colaborador {} para organizaÃ§Ã£o de holerites", auth.getName());
                         payslips = Collections.emptyList();
@@ -550,12 +572,12 @@ public class PayslipController {
                 return ResponseEntity.ok(emptyResponse);
             }
             
-            boolean isColaborador = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_COLABORADOR"));
+            boolean isSelfProfile = isEmployeeSelfProfile(auth);
             Optional<String> resolvedCpf = authenticatedCpfResolver.resolve(auth);
 
             List<Payslip> payslips;
             try {
-                if (isColaborador) {
+                if (isSelfProfile) {
                     if (resolvedCpf.isEmpty()) {
                         log.warn("âš ï¸ NÃ£o foi possÃ­vel determinar o CPF do colaborador {} para organizaÃ§Ã£o por tipo", auth.getName());
                         payslips = Collections.emptyList();
@@ -717,12 +739,62 @@ public class PayslipController {
         }
     }
 
+    /** Funcionário assina digitalmente o holerite já processado. */
+    @PostMapping("/{id}/sign")
+    public ResponseEntity<?> signPayslip(@PathVariable("id") UUID id,
+            @RequestBody SignPayslipRequest request,
+            HttpServletRequest httpRequest) {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            Payslip payslip = payslipService.getPayslipById(id);
+            if (payslip == null) return ResponseEntity.notFound().build();
+            if (!isOwner(payslip, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+
+            User current = auth != null && auth.getPrincipal() instanceof User u ? u : null;
+            Payslip signed = payslipService.signPayslip(id, request.getSignature(),
+                    current != null ? current.getId() : null, httpRequest.getRemoteAddr());
+            return ResponseEntity.ok(PayslipDTO.fromEntity(signed));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            log.error("Erro ao assinar holerite {}: {}", id, e.getMessage(), e);
+            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /** PDF com a assinatura do funcionário carimbada. */
+    @GetMapping("/{id}/signed-pdf")
+    public ResponseEntity<byte[]> downloadSignedPayslip(@PathVariable("id") UUID id) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        Payslip payslip = payslipService.getPayslipById(id);
+        if (payslip == null) return ResponseEntity.notFound().build();
+        if (!isOwner(payslip, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        if (!Boolean.TRUE.equals(payslip.getSigned())) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
+        byte[] bytes = payslipService.generateSignedPayslipPdf(id);
+        if (bytes.length == 0) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=holerite_assinado_" + payslip.getMonth() + "_" + payslip.getYear() + ".pdf")
+                .body(bytes);
+    }
+
+    private boolean isOwner(Payslip payslip, Authentication auth) {
+        if (auth == null) return false;
+        if (!isEmployeeSelfProfile(auth)) return true; // admin/RH/financeiro
+        Optional<String> cpf = authenticatedCpfResolver.resolve(auth);
+        Optional<String> payslipCpf = authenticatedCpfResolver.normalizeCpf(payslip.getCpf());
+        return cpf.isPresent() && payslipCpf.isPresent() && cpf.get().equals(payslipCpf.get());
+    }
+
     @GetMapping("/download/{fileName}")
     @Operation(summary = "Download individual payslip file by fileName (deprecated - use /download-by-id/{id})")
     public ResponseEntity<Resource> downloadPayslip(@PathVariable("fileName") String fileName) {
         try {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            boolean isColaborador = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_COLABORADOR"));
+            boolean isSelfProfile = isEmployeeSelfProfile(auth);
             Optional<String> resolvedCpf = authenticatedCpfResolver.resolve(auth);
             
             log.info("ðŸ“¥ Tentando baixar arquivo: {}", fileName);
@@ -736,7 +808,7 @@ public class PayslipController {
             log.info("âœ… Payslip encontrado: ID={}, CPF={}, Nome={}, Arquivo={}", 
                 payslip.getId(), payslip.getCpf(), payslip.getEmployeeName(), payslip.getFileName());
             
-            if (isColaborador) {
+            if (isSelfProfile) {
                 Optional<String> payslipCpf = authenticatedCpfResolver.normalizeCpf(payslip.getCpf());
                 if (resolvedCpf.isEmpty() || payslipCpf.isEmpty() || !resolvedCpf.get().equals(payslipCpf.get())) {
                     log.warn("âš ï¸ Acesso negado: CPF do usuÃ¡rio ({}) nÃ£o corresponde ao CPF do payslip ({})", 
@@ -773,7 +845,7 @@ public class PayslipController {
     public ResponseEntity<Resource> downloadPayslipById(@PathVariable("id") String id) {
         try {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            boolean isColaborador = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_COLABORADOR"));
+            boolean isSelfProfile = isEmployeeSelfProfile(auth);
             Optional<String> resolvedCpf = authenticatedCpfResolver.resolve(auth);
             
             log.info("ðŸ“¥ Tentando baixar payslip pelo ID: {}", id);
@@ -796,7 +868,7 @@ public class PayslipController {
             log.info("âœ… Payslip encontrado: ID={}, CPF={}, Nome={}, Arquivo={}", 
                 payslip.getId(), payslip.getCpf(), payslip.getEmployeeName(), payslip.getFileName());
             
-            if (isColaborador) {
+            if (isSelfProfile) {
                 Optional<String> payslipCpf = authenticatedCpfResolver.normalizeCpf(payslip.getCpf());
                 if (resolvedCpf.isEmpty() || payslipCpf.isEmpty() || !resolvedCpf.get().equals(payslipCpf.get())) {
                     log.warn("âš ï¸ Acesso negado: CPF do usuÃ¡rio ({}) nÃ£o corresponde ao CPF do payslip ({})", 

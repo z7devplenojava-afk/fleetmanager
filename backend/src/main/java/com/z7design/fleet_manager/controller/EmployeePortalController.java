@@ -78,7 +78,7 @@ public class EmployeePortalController {
     // ========== DADOS DO FUNCIONÁRIO ==========
     
     @GetMapping("/profile")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<EmployeeProfileDTO> getEmployeeProfile(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -90,7 +90,7 @@ public class EmployeePortalController {
     // ========== PONTO ELETRÔNICO ==========
     
     @GetMapping("/time-records/current-month")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<TimeRecordDTO>> getCurrentMonthTimeRecords(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -109,7 +109,7 @@ public class EmployeePortalController {
     }
 
     @PostMapping("/time-records/punch")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<TimeRecordDTO> registerPunch(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                       @RequestBody PunchRequestDTO request) {
         Employee employee = resolveEmployee(user);
@@ -128,7 +128,7 @@ public class EmployeePortalController {
     }
 
     @GetMapping("/time-records/balance")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<TimeBalanceDTO> getTimeBalance(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -141,7 +141,7 @@ public class EmployeePortalController {
     // ========== HOLERITES ==========
     
     @GetMapping("/payslips")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<PayslipDTO>> getPayslips(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                        @RequestParam(defaultValue = "12") int months) {
         Employee employee = resolveEmployee(user);
@@ -159,7 +159,7 @@ public class EmployeePortalController {
     }
 
     @GetMapping("/payslips/{payslipId}/download")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<byte[]> downloadPayslip(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                  @PathVariable UUID payslipId) {
         Employee employee = resolveEmployee(user);
@@ -184,7 +184,7 @@ public class EmployeePortalController {
     // ========== DOCUMENTOS ==========
     
     @GetMapping("/documents")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<DocumentDTO>> getEmployeeDocuments(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -200,7 +200,7 @@ public class EmployeePortalController {
     }
 
     @GetMapping("/documents/{documentId}/download")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<byte[]> downloadDocument(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                    @PathVariable UUID documentId) {
         Employee employee = resolveEmployee(user);
@@ -223,7 +223,7 @@ public class EmployeePortalController {
     // ========== TREINAMENTOS ==========
     
     @GetMapping("/trainings")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<TrainingDTO>> getEmployeeTrainings(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -239,7 +239,7 @@ public class EmployeePortalController {
     }
 
     @GetMapping("/trainings/expiring")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<TrainingDTO>> getExpiringTrainings(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                                   @RequestParam(defaultValue = "90") int days) {
         Employee employee = resolveEmployee(user);
@@ -257,7 +257,7 @@ public class EmployeePortalController {
     }
 
     @PostMapping("/trainings/{trainingId}/confirm-participation")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<Void> confirmTrainingParticipation(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                              @PathVariable UUID trainingId,
                                                              @RequestBody TrainingConfirmationDTO confirmation) {
@@ -274,7 +274,7 @@ public class EmployeePortalController {
     // ========== SOLICITAÇÃO DE FÉRIAS ==========
     
     @GetMapping("/vacations")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<VacationDTO>> getEmployeeVacations(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -290,7 +290,7 @@ public class EmployeePortalController {
     }
 
     @GetMapping("/vacations/balance")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<VacationBalanceDTO> getVacationBalance(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -301,7 +301,7 @@ public class EmployeePortalController {
     }
 
     @PostMapping("/vacations/request")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<VacationDTO> requestVacation(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                         @RequestBody VacationRequestDTO request) {
         Employee employee = resolveEmployee(user);
@@ -337,7 +337,7 @@ public class EmployeePortalController {
     }
 
     @PutMapping("/vacations/{vacationId}/cancel")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<Void> cancelVacationRequest(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                       @PathVariable UUID vacationId) {
         Employee employee = resolveEmployee(user);
@@ -358,7 +358,7 @@ public class EmployeePortalController {
     // ========== NOTIFICAÇÕES ==========
     
     @GetMapping("/notifications")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<NotificationDTO>> getNotifications(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                                 @RequestParam(defaultValue = "false") boolean unreadOnly) {
         Employee employee = resolveEmployee(user);
@@ -375,7 +375,7 @@ public class EmployeePortalController {
     }
 
     @PutMapping("/notifications/{notificationId}/read")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<Void> markNotificationAsRead(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user,
                                                      @PathVariable UUID notificationId) {
         notificationService.markAsRead(notificationId);
@@ -383,7 +383,7 @@ public class EmployeePortalController {
     }
 
     @PutMapping("/notifications/mark-all-read")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<Void> markAllNotificationsAsRead(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -396,7 +396,7 @@ public class EmployeePortalController {
     // ========== DASHBOARD ==========
     
     @GetMapping("/dashboard")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<Map<String, Object>> getDashboard(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         Map<String, Object> dashboard = new java.util.HashMap<>();
@@ -482,7 +482,7 @@ public class EmployeePortalController {
     // ========== FICHAS DE EPI DO FUNCIONÁRIO ==========
 
     @GetMapping("/epi-forms")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<EPIDeliveryFormDTO>> getEmployeeEpiForms(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {
@@ -498,7 +498,7 @@ public class EmployeePortalController {
     }
 
     @GetMapping("/epi-forms/{id}/pdf")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<byte[]> downloadEmployeeEpiPdf(
             @PathVariable UUID id,
             @RequestParam(value = "orientation", defaultValue = "portrait") String orientation,
@@ -529,7 +529,7 @@ public class EmployeePortalController {
     // ========== BENEFÍCIOS DO FUNCIONÁRIO ==========
 
     @GetMapping("/benefits")
-    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR')")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'SUPER_ADMIN', 'ADMIN', 'COLABORADOR', 'MOTORISTA', 'MECANICO', 'AUXILIAR_MECANICO', 'ENCARREGADO_DE_TRANSPORTES', 'ENCARREGADO_TRANSPORTES', 'OPERACIONAL')")
     public ResponseEntity<List<Benefit>> getEmployeeBenefits(@AuthenticationPrincipal com.z7design.fleet_manager.model.User user) {
         Employee employee = resolveEmployee(user);
         if (employee == null) {

@@ -348,6 +348,58 @@ public class User implements UserDetails, TenantAware {
         return authorities;
     }
 
+    /**
+     * Autorizações limitadas ao perfil ativo escolhido no login.
+     * Tokens sem perfil explícito mantêm o comportamento anterior (todas as roles).
+     */
+    public Collection<? extends GrantedAuthority> getAuthoritiesForRole(String activeRole) {
+        if (activeRole == null || activeRole.isBlank()) {
+            return getAuthorities();
+        }
+        Set<GrantedAuthority> authorities = new HashSet<>();
+        if (roles != null) {
+            for (Role role : roles) {
+                if (role == null || role.getName() == null || !role.getName().trim().equalsIgnoreCase(activeRole.trim())) {
+                    continue;
+                }
+                String roleName = role.getName().trim();
+                authorities.add(new SimpleGrantedAuthority(roleName));
+                if (!roleName.startsWith("ROLE_")) {
+                    authorities.add(new SimpleGrantedAuthority("ROLE_" + roleName));
+                } else if (roleName.length() > 5) {
+                    authorities.add(new SimpleGrantedAuthority(roleName.substring(5)));
+                }
+                if (role.getPermissions() != null) {
+                    for (Permission permission : role.getPermissions()) {
+                        if (permission != null && permission.getName() != null && !permission.getName().trim().isEmpty()) {
+                            authorities.add(new SimpleGrantedAuthority(permission.getName().trim()));
+                        }
+                    }
+                }
+            }
+        }
+        // Permissões diretas e de grupos continuam valendo independente do perfil ativo.
+        if (permissions != null) {
+            for (Permission permission : permissions) {
+                if (permission != null && permission.getName() != null && !permission.getName().trim().isEmpty()) {
+                    authorities.add(new SimpleGrantedAuthority(permission.getName().trim()));
+                }
+            }
+        }
+        if (groups != null) {
+            for (UserGroupEntity group : groups) {
+                if (group != null && group.getPermissions() != null) {
+                    for (String permission : group.getPermissions()) {
+                        if (permission != null && !permission.trim().isEmpty()) {
+                            authorities.add(new SimpleGrantedAuthority(permission.trim()));
+                        }
+                    }
+                }
+            }
+        }
+        return authorities.isEmpty() ? getAuthorities() : authorities;
+    }
+
     @Override
     public String getPassword() {
         return password;

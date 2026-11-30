@@ -15,6 +15,7 @@ import com.z7design.fleet_manager.dto.AuthenticationRequest;
 import com.z7design.fleet_manager.dto.AuthenticationResponse;
 import com.z7design.fleet_manager.dto.RegisterRequest;
 import com.z7design.fleet_manager.dto.RefreshTokenRequest;
+import com.z7design.fleet_manager.dto.SelectProfileRequest;
 import com.z7design.fleet_manager.dto.ErrorResponse;
 import com.z7design.fleet_manager.service.AuthenticationService;
 import com.z7design.fleet_manager.service.LogService;
@@ -214,6 +215,30 @@ public class AuthenticationController {
             log.warn("Falha ao renovar token de acesso via refresh-token: {}", e.getMessage());
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Unauthorized", "message", "Token de refresh inválido ou expirado"));
+        }
+    }
+
+    @Operation(summary = "Seleciona o perfil ativo após login com múltiplos perfis",
+            description = "Valida que a role pertence ao usuário e devolve um novo token com o perfil escolhido.")
+    @PostMapping("/select-profile")
+    public ResponseEntity<?> selectProfile(@RequestBody SelectProfileRequest request) {
+        try {
+            // /api/auth/** é permitAll: o argumento Authentication não é injetado,
+            // então obtemos o contexto de segurança explicitamente e validamos aqui.
+            Authentication authentication =
+                    org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            if (authentication == null || authentication.getPrincipal() == null) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("error", "Não autenticado"));
+            }
+            AuthenticationResponse response = authenticationService.selectProfile(request, authentication);
+            return ResponseEntity.ok(response);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            log.error("Erro ao selecionar perfil: {}", e.getMessage(), e);
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Não foi possível selecionar o perfil", "message", e.getMessage()));
         }
     }
 
