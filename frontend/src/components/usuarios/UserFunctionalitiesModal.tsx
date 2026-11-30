@@ -61,7 +61,7 @@ export const UserFunctionalitiesModal: React.FC<Props> = ({
     setSaving(true);
     try {
       const enabled: Record<string, boolean> = {};
-      items.forEach((item) => {
+      uniqueItems.forEach((item) => {
         enabled[item.id] = item.enabled;
       });
       const updated = await userFunctionalityService.update(userId, enabled);
