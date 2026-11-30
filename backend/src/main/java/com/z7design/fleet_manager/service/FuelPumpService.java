@@ -230,23 +230,40 @@ public class FuelPumpService {
             totalLitersProcessed = totalLitersProcessed.add(alloc.getLiters());
         }
 
-        // Localizar ou registrar Fornecedor
+        // Localizar ou registrar Fornecedor (busca flexível por CNPJ formatado ou apenas dígitos, ou por Nome)
         Supplier supplier = null;
         if (request.getSupplierCnpj() != null && !request.getSupplierCnpj().isBlank()) {
             String rawCnpj = request.getSupplierCnpj().replaceAll("[^0-9]", "");
             supplier = supplierRepository.findByCnpj(request.getSupplierCnpj())
                     .or(() -> supplierRepository.findByCnpj(rawCnpj))
+                    .or(() -> supplierRepository.findByCleanCnpjNativeScoped(rawCnpj, companyId))
+                    .or(() -> supplierRepository.findFirstByCnpj(request.getSupplierCnpj()))
+                    .or(() -> supplierRepository.findFirstByCnpj(rawCnpj))
                     .orElse(null);
 
             if (supplier == null && request.getSupplierName() != null && !request.getSupplierName().isBlank()) {
-                supplier = new Supplier();
-                supplier.setName(request.getSupplierName());
-                supplier.setTradeName(request.getSupplierName());
-                supplier.setCnpj(request.getSupplierCnpj());
-                supplier.setAddress(request.getSupplierAddress());
-                supplier.setCompanyId(companyId);
-                supplier = supplierRepository.save(supplier);
+                supplier = supplierRepository.findFirstByNameIgnoreCase(request.getSupplierName().trim()).orElse(null);
             }
+
+            if (supplier == null && request.getSupplierName() != null && !request.getSupplierName().isBlank()) {
+                try {
+                    supplier = new Supplier();
+                    supplier.setName(request.getSupplierName());
+                    supplier.setTradeName(request.getSupplierName());
+                    supplier.setCnpj(request.getSupplierCnpj());
+                    supplier.setAddress(request.getSupplierAddress());
+                    supplier.setCompanyId(companyId);
+                    supplier = supplierRepository.save(supplier);
+                } catch (Exception ex) {
+                    log.warn("Fornecedor com CNPJ {} já existe ou não pôde ser duplicado: {}", request.getSupplierCnpj(), ex.getMessage());
+                    supplier = supplierRepository.findByCnpj(request.getSupplierCnpj())
+                            .or(() -> supplierRepository.findByCnpj(rawCnpj))
+                            .or(() -> supplierRepository.findFirstByNameIgnoreCase(request.getSupplierName().trim()))
+                            .orElse(null);
+                }
+            }
+        } else if (request.getSupplierName() != null && !request.getSupplierName().isBlank()) {
+            supplier = supplierRepository.findFirstByNameIgnoreCase(request.getSupplierName().trim()).orElse(null);
         }
 
         // Gerar Título no Contas a Pagar (Invoice)
@@ -256,13 +273,17 @@ public class FuelPumpService {
                 : savedDeliveries.stream().map(FuelDelivery::getTotalPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         if (invoiceAmount != null && invoiceAmount.compareTo(BigDecimal.ZERO) > 0) {
-            String invNum = request.getInvoiceNumber() != null && !request.getInvoiceNumber().isBlank()
+            String baseInvNum = request.getInvoiceNumber() != null && !request.getInvoiceNumber().isBlank()
                     ? request.getInvoiceNumber()
                     : "COMB-" + System.currentTimeMillis();
 
-            String uniqueInvNumber = invNum;
-            if (invoiceRepository.findFirstByInvoiceNumber(uniqueInvNumber).isPresent()) {
-                uniqueInvNumber = invNum + "-NF-" + (System.currentTimeMillis() % 10000);
+            // Garantir número único sem violar a constraint unique da tabela invoices
+            String uniqueInvNumber = baseInvNum;
+            int attempt = 1;
+            while (invoiceRepository.existsByInvoiceNumberNative(uniqueInvNumber) ||
+                   invoiceRepository.findFirstByInvoiceNumber(uniqueInvNumber).isPresent()) {
+                uniqueInvNumber = baseInvNum + "-NF" + (attempt == 1 ? "" : "-" + attempt) + "-" + (System.currentTimeMillis() % 10000);
+                attempt++;
             }
 
             LocalDate dueDate = request.getDueDate() != null ? request.getDueDate()
@@ -276,24 +297,45 @@ public class FuelPumpService {
                     (request.getAccessKey() != null ? " Chave: " + request.getAccessKey() : "") +
                     (request.getNotes() != null ? " " + request.getNotes() : "");
 
-            Invoice invoice = new Invoice();
-            invoice.setCompanyId(companyId);
-            invoice.setInvoiceNumber(uniqueInvNumber);
-            invoice.setDescription(desc);
-            invoice.setAmount(invoiceAmount);
-            invoice.setType(ExpenseType.VARIAVEL);
-            invoice.setStatus(ExpenseStatus.PENDENTE);
-            invoice.setIssueDate(request.getIssueDate() != null ? request.getIssueDate() : LocalDate.now());
-            invoice.setDueDate(dueDate);
-            invoice.setCategory("Combustível");
-            invoice.setNotes(notes);
-            invoice.setSupplier(supplier);
-            if (request.getBarcode() != null && !request.getBarcode().isBlank()) {
-                invoice.setBarcode(request.getBarcode());
-                invoice.setLinhaDigitavel(request.getBarcode());
-            }
+            try {
+                Invoice invoice = new Invoice();
+                invoice.setCompanyId(companyId);
+                invoice.setInvoiceNumber(uniqueInvNumber);
+                invoice.setDescription(desc);
+                invoice.setAmount(invoiceAmount);
+                invoice.setType(ExpenseType.VARIAVEL);
+                invoice.setStatus(ExpenseStatus.PENDENTE);
+                invoice.setIssueDate(request.getIssueDate() != null ? request.getIssueDate() : LocalDate.now());
+                invoice.setDueDate(dueDate);
+                invoice.setCategory("Combustível");
+                invoice.setNotes(notes);
+                invoice.setSupplier(supplier);
+                if (request.getBarcode() != null && !request.getBarcode().isBlank()) {
+                    invoice.setBarcode(request.getBarcode());
+                    invoice.setLinhaDigitavel(request.getBarcode());
+                }
 
-            createdInvoice = invoiceRepository.save(invoice);
+                createdInvoice = invoiceRepository.save(invoice);
+            } catch (Exception ex) {
+                log.error("Erro ao salvar fatura de combustível no Contas a Pagar (tentando com numeração alternativa): {}", ex.getMessage());
+                Invoice invoice = new Invoice();
+                invoice.setCompanyId(companyId);
+                invoice.setInvoiceNumber("COMB-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+                invoice.setDescription(desc);
+                invoice.setAmount(invoiceAmount);
+                invoice.setType(ExpenseType.VARIAVEL);
+                invoice.setStatus(ExpenseStatus.PENDENTE);
+                invoice.setIssueDate(request.getIssueDate() != null ? request.getIssueDate() : LocalDate.now());
+                invoice.setDueDate(dueDate);
+                invoice.setCategory("Combustível");
+                invoice.setNotes(notes);
+                invoice.setSupplier(supplier);
+                if (request.getBarcode() != null && !request.getBarcode().isBlank()) {
+                    invoice.setBarcode(request.getBarcode());
+                    invoice.setLinhaDigitavel(request.getBarcode());
+                }
+                createdInvoice = invoiceRepository.save(invoice);
+            }
         }
 
         Map<String, Object> result = new HashMap<>();
