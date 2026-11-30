@@ -42,6 +42,54 @@ export interface FuelPumpReading {
     fuelPumpName: string;
 }
 
+export interface FuelTankAlert {
+    id: string;
+    fuelTankId: string;
+    fuelTankName: string;
+    garageName: string;
+    thresholdLiters: number;
+    currentLevelLiters: number;
+    triggeredAt: string;
+    resolvedAt?: string;
+    resolved: boolean;
+}
+
+export interface FuelNfeItem {
+    itemNumber?: number;
+    productCode?: string;
+    productDescription?: string;
+    ncm?: string;
+    cfop?: string;
+    unit?: string;
+    quantity?: number;
+    unitPrice?: number;
+    totalPrice?: number;
+}
+
+export interface FuelNfeTankAllocation {
+    fuelTankId: string;
+    liters: number;
+    unitPrice?: number;
+    totalPrice?: number;
+}
+
+export interface FuelNfeImportRequest {
+    supplierName?: string;
+    supplierCnpj?: string;
+    supplierAddress?: string;
+    invoiceNumber?: string;
+    series?: string;
+    accessKey?: string;
+    issueDate?: string;
+    entryDate?: string;
+    totalInvoiceAmount?: number;
+    items?: FuelNfeItem[];
+    bankSlipLine?: string;
+    dueDate?: string;
+    notes?: string;
+    allocations: FuelNfeTankAllocation[];
+}
+
 const fuelPumpService = {
     // Tanks
     getTanks: async (): Promise<FuelTank[]> => {
@@ -50,6 +98,21 @@ const fuelPumpService = {
     },
     createTank: async (tank: Omit<FuelTank, 'id'>): Promise<FuelTank> => {
         const response = await api.post('/fuel-infra/tanks', tank);
+        return response.data;
+    },
+    updateTank: async (id: string, tank: Partial<FuelTank>): Promise<FuelTank> => {
+        const response = await api.put(`/fuel-infra/tanks/${id}`, tank);
+        return response.data;
+    },
+    deleteTank: async (id: string): Promise<void> => {
+        await api.delete(`/fuel-infra/tanks/${id}`);
+    },
+    moveTank: async (id: string, payload: { targetGarageId: string; moveLinkedPumps?: boolean }): Promise<FuelTank> => {
+        const response = await api.post(`/fuel-infra/tanks/${id}/move`, payload);
+        return response.data;
+    },
+    getTankAlerts: async (id: string): Promise<FuelTankAlert[]> => {
+        const response = await api.get(`/fuel-infra/tanks/${id}/alerts`);
         return response.data;
     },
 
@@ -62,6 +125,17 @@ const fuelPumpService = {
         const response = await api.post('/fuel-infra/pumps', pump);
         return response.data;
     },
+    updatePump: async (id: string, pump: Partial<FuelPump>): Promise<FuelPump> => {
+        const response = await api.put(`/fuel-infra/pumps/${id}`, pump);
+        return response.data;
+    },
+    deletePump: async (id: string): Promise<void> => {
+        await api.delete(`/fuel-infra/pumps/${id}`);
+    },
+    movePump: async (id: string, payload: { targetGarageId: string; targetFuelTankId?: string }): Promise<FuelPump> => {
+        const response = await api.post(`/fuel-infra/pumps/${id}/move`, payload);
+        return response.data;
+    },
 
     // Deliveries
     getDeliveries: async (): Promise<FuelDelivery[]> => {
@@ -70,6 +144,10 @@ const fuelPumpService = {
     },
     recordDelivery: async (delivery: Omit<FuelDelivery, 'id' | 'fuelTankName'>): Promise<FuelDelivery> => {
         const response = await api.post('/fuel-infra/deliveries', delivery);
+        return response.data;
+    },
+    importFuelNfe: async (payload: FuelNfeImportRequest): Promise<any> => {
+        const response = await api.post('/fuel-infra/import-fuel-nfe', payload);
         return response.data;
     },
 

@@ -188,16 +188,19 @@ public class RoleFunctionalityService {
             );
 
             case "MOTORISTA", "DRIVER" -> Arrays.asList(
-                new Functionality("dashboard", "Dashboard do Motorista", "Visão geral do motorista", "LayoutDashboard", "/driver-dashboard", "primary", 1),
+                // Os ids abaixo são os mesmos usados pelo menu (CollapsibleSidebar) e
+                // pelos cards do DriverDashboard. Assim o administrador consegue
+                // habilitar/desabilitar exatamente tudo que é relacionado ao motorista.
+                new Functionality("driver-dashboard", "Dashboard do Motorista", "Visão geral do motorista", "LayoutDashboard", "/driver-dashboard", "primary", 1),
                 new Functionality("driver-formulario-diario", "Formulário Diário", "Percursos, horários e KM", "FileSpreadsheet", "/driver/formulario-diario", "driver", 2),
                 new Functionality("driver-checklist", "Checklist & Avarias", "Vistoria, pneus e avarias", "ClipboardCheck", "/driver/checklist", "driver", 3),
-                new Functionality("driver-trips", "Viagens e Rotas", "Viagem ativa, embarque e fechamento", "Bus", "/driver/trip/active", "driver", 4),
-                new Functionality("driver-escalas", "Minhas Escalas", "Escalas em PDF", "Calendar", "/driver/trips", "driver", 5),
-                new Functionality("driver-os", "Ordem de Serviço", "Chamado de manutenção com fotos", "Wrench", "/driver/work-orders", "maintenance", 6),
+                new Functionality("driver-trip-execution", "Viagens e Rotas", "Viagem ativa, embarque e fechamento", "Bus", "/driver/trip/active", "driver", 4),
+                new Functionality("driver-trips", "Minhas Escalas", "Escalas em PDF", "Calendar", "/driver/trips", "driver", 5),
+                new Functionality("driver-work-orders", "Ordem de Serviço (OS)", "Chamado de manutenção com fotos", "Wrench", "/driver/work-orders", "maintenance", 6),
                 new Functionality("ponto-eletronico", "Ponto Eletrônico", "Registro de entrada e saída", "Clock", "/rh/ponto-eletronico", "personal", 7),
                 new Functionality("driver-controle-horas", "Controle de Horas", "Espelho de ponto e banco de horas", "CheckCircle2", "/rh/controle-horas", "personal", 8),
                 new Functionality("meus-holerites", "Meus Holerites", "Comprovantes e holerites", "FileText", "/meus-holerites", "personal", 9),
-                new Functionality("mensagens", "Mensagens", "Comunicação interna e avisos", "MessageSquare", "/mensagens", "communication", 10)
+                new Functionality("driver-mensagens", "Mensagens", "Comunicação interna e avisos", "MessageSquare", "/mensagens", "communication", 10)
             );
 
             case "MANUTENCAO", "GESTOR_DE_MANUTENCAO", "ENCARREGADO_DE_MANUTENCAO" -> Arrays.asList(

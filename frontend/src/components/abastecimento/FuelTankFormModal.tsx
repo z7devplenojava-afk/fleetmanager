@@ -13,9 +13,10 @@ interface FuelTankFormModalProps {
     isOpen: boolean;
     onClose: () => void;
     onSuccess: () => void;
+    tankToEdit?: FuelTank | null;
 }
 
-const FuelTankFormModal: React.FC<FuelTankFormModalProps> = ({ isOpen, onClose, onSuccess }) => {
+const FuelTankFormModal: React.FC<FuelTankFormModalProps> = ({ isOpen, onClose, onSuccess, tankToEdit }) => {
     const { toast } = useToast();
     const queryClient = useQueryClient();
     const [formData, setFormData] = useState({
@@ -33,18 +34,35 @@ const FuelTankFormModal: React.FC<FuelTankFormModalProps> = ({ isOpen, onClose, 
     });
 
     useEffect(() => {
-        if (isOpen) setFormData({ name: '', capacity: '', currentLevel: '', fuelType: 'DIESEL', garageId: '' });
-    }, [isOpen]);
+        if (isOpen) {
+            if (tankToEdit) {
+                setFormData({
+                    name: tankToEdit.name || '',
+                    capacity: tankToEdit.capacity != null ? String(tankToEdit.capacity) : '',
+                    currentLevel: tankToEdit.currentLevel != null ? String(tankToEdit.currentLevel) : '',
+                    fuelType: tankToEdit.fuelType || 'DIESEL',
+                    garageId: tankToEdit.garageId || ''
+                });
+            } else {
+                setFormData({ name: '', capacity: '', currentLevel: '', fuelType: 'DIESEL', garageId: '' });
+            }
+        }
+    }, [isOpen, tankToEdit]);
 
     const mutation = useMutation({
-        mutationFn: (data: any) => fuelPumpService.createTank(data),
+        mutationFn: (data: any) => {
+            if (tankToEdit) {
+                return fuelPumpService.updateTank(tankToEdit.id, data);
+            }
+            return fuelPumpService.createTank(data);
+        },
         onSuccess: () => {
-            toast({ title: 'Sucesso', description: 'Tanque cadastrado com sucesso!' });
+            toast({ title: 'Sucesso', description: tankToEdit ? 'Tanque atualizado com sucesso!' : 'Tanque cadastrado com sucesso!' });
             onSuccess();
             onClose();
         },
         onError: () => {
-            toast({ title: 'Erro', description: 'Ocorreu um erro ao cadastrar o tanque.', variant: 'destructive' });
+            toast({ title: 'Erro', description: 'Ocorreu um erro ao salvar o tanque.', variant: 'destructive' });
         }
     });
 
@@ -65,7 +83,7 @@ const FuelTankFormModal: React.FC<FuelTankFormModalProps> = ({ isOpen, onClose, 
         <Dialog open={isOpen} onOpenChange={onClose}>
             <DialogContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray">
                 <DialogHeader>
-                    <DialogTitle>Cadastrar Novo Tanque</DialogTitle>
+                    <DialogTitle>{tankToEdit ? 'Editar Tanque de Combustível' : 'Cadastrar Novo Tanque'}</DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleSubmit} className="space-y-4 py-4">
                     <div className="space-y-2">

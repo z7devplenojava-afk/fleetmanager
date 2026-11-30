@@ -51,6 +51,8 @@ import AbastecimentoInternoFormModal from './AbastecimentoInternoFormModal';
 import AbastecimentoEditModal from './AbastecimentoEditModal';
 import AbastecimentoDeleteDialog from './AbastecimentoDeleteDialog';
 import InternalFuelReceiptModal, { InternalFuelReceiptData } from './InternalFuelReceiptModal';
+import FuelNfeImportModal from '@/components/abastecimento/FuelNfeImportModal';
+import { FileUp } from 'lucide-react';
 
 interface AbastecimentoInternoTabProps {
   fuelRecords: FuelRecord[];
@@ -75,6 +77,7 @@ export const AbastecimentoInternoTab: React.FC<AbastecimentoInternoTabProps> = (
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
   const [receiptData, setReceiptData] = useState<InternalFuelReceiptData | null>(null);
+  const [isNfeImportModalOpen, setIsNfeImportModalOpen] = useState(false);
 
   // Filtros
   const [searchTerm, setSearchTerm] = useState('');
@@ -280,6 +283,14 @@ export const AbastecimentoInternoTab: React.FC<AbastecimentoInternoTabProps> = (
           >
             <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
             Atualizar
+          </Button>
+
+          <Button
+            onClick={() => setIsNfeImportModalOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-900/30 h-10 text-xs sm:text-sm font-semibold gap-2"
+          >
+            <FileUp size={17} />
+            Importar NF de Combustível (PDF/XML)
           </Button>
 
           <Button
@@ -815,6 +826,15 @@ export const AbastecimentoInternoTab: React.FC<AbastecimentoInternoTabProps> = (
           setReceiptData(null);
         }}
         data={receiptData}
+      />
+
+      {/* ============================================================== */}
+      {/* MODAL DE IMPORTAÇÃO DE NF DE COMBUSTÍVEL INTERNO (PDF/XML)      */}
+      {/* ============================================================== */}
+      <FuelNfeImportModal
+        isOpen={isNfeImportModalOpen}
+        onClose={() => setIsNfeImportModalOpen(false)}
+        onSuccess={() => onRefresh()}
       />
     </div>
   );

@@ -75,6 +75,7 @@ public class StockNfeParsedDTO {
     public static class StockNfeItemDTO {
         private String productCode;
         private String barcode;
+        private String linhaDigitavel;
         private String description;
         private String ncm;
         private String cst;
@@ -109,5 +110,6 @@ public class StockNfeParsedDTO {
         private LocalDate dueDate;
         private BigDecimal amount;
         private String barcode;
+        private String linhaDigitavel;
     }
 }

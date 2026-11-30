@@ -37,7 +37,6 @@ import {
     resolveScheduleEndTime,
 } from '@/services/scheduleService';
 import { ParteDiariaModal } from '@/components/financeiro/ParteDiariaModal';
-import { DriverDailyScheduleBoard } from '@/components/driver/DriverDailyScheduleBoard';
 import { DriverBoardingPanelModal } from '@/components/driver/DriverBoardingPanelModal';
 import api from '@/lib/axios';
 import { format, parseISO, startOfMonth, endOfMonth, addDays } from 'date-fns';
@@ -64,7 +63,6 @@ const DriverDashboard: React.FC = () => {
     const [fines, setFines] = useState<FineSummary[]>([]);
     const [finesLoading, setFinesLoading] = useState(true);
     const [driverMatched, setDriverMatched] = useState(false);
-    const [matchedDriverId, setMatchedDriverId] = useState<string | undefined>(undefined);
     const [upcomingSchedules, setUpcomingSchedules] = useState<Schedule[]>([]);
     const [selectedScheduleMode, setSelectedScheduleMode] = useState<'WEEKLY_FIXED' | 'WEEKEND' | 'ALL'>(() => {
         const day = new Date().getDay();
@@ -168,7 +166,6 @@ const DriverDashboard: React.FC = () => {
                 return;
             }
             setDriverMatched(true);
-            setMatchedDriverId(match.id);
             const response = await api.get(`/api/fines/driver/${match.id}`);
             setFines(Array.isArray(response.data) ? response.data : []);
         } catch (error: any) {
@@ -218,7 +215,7 @@ const DriverDashboard: React.FC = () => {
             to: '/driver/checklist'
         },
         {
-            key: 'driver-trips',
+            key: 'driver-trip-execution',
             title: 'Viagens e Rotas',
             description: 'Acompanhe sua viagem, embarque e fechamento de KM',
             icon: Bus,
@@ -226,7 +223,7 @@ const DriverDashboard: React.FC = () => {
             to: '/driver/trip/active'
         },
         {
-            key: 'driver-escalas',
+            key: 'driver-trips',
             title: 'Minhas Escalas',
             description: 'Veja, visualize e baixe sua escala em PDF',
             icon: Calendar,
@@ -234,7 +231,7 @@ const DriverDashboard: React.FC = () => {
             to: '/driver/trips'
         },
         {
-            key: 'driver-os',
+            key: 'driver-work-orders',
             title: 'Ordem de Serviço (OS)',
             description: 'Abrir chamado de manutenção e fotos com câmera',
             icon: Wrench,
@@ -266,7 +263,7 @@ const DriverDashboard: React.FC = () => {
             to: '/meus-holerites'
         },
         {
-            key: 'mensagens',
+            key: 'driver-mensagens',
             title: 'Mensagens',
             description: 'Comunicação interna e avisos',
             icon: MessageSquare,
@@ -279,7 +276,8 @@ const DriverDashboard: React.FC = () => {
     const toggles = user?.enabledFunctionalities || {};
     const quickActions = allQuickActions.filter(a => toggles[a.key] !== false);
 
-    const firstScheduleWithVehicle = upcomingSchedules.find((s) => s.vehicle?.plate || s.vehiclePlate);
+    // O quadro "Formulário Diário — Controle de Percursos e Escala" fica apenas
+    // na página do menu Formulário Diário (/driver/formulario-diario).
 
     return (
         <StandardLayout>
@@ -336,15 +334,6 @@ const DriverDashboard: React.FC = () => {
                 </div>
 
                 {/* Quadro Diário do Motorista (Horário, Empresa, Percurso 01-15, Km, Passageiros) integrado à Escala */}
-                <DriverDailyScheduleBoard
-                    driverId={matchedDriverId || user?.employeeId || user?.id}
-                    driverName={user?.name || 'Motorista'}
-                    driverRole="Motorista"
-                    vehicleId={firstScheduleWithVehicle?.vehicleId || firstScheduleWithVehicle?.vehicle?.id}
-                    vehiclePlate={firstScheduleWithVehicle?.vehicle?.plate || firstScheduleWithVehicle?.vehiclePlate || ''}
-                    vehicleModel={firstScheduleWithVehicle?.vehicle?.model || ''}
-                />
-
                 {/* Minhas Multas */}
                 <Card>
                     <CardHeader className="flex flex-row items-center justify-between">

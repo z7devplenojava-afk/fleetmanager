@@ -80,9 +80,14 @@ export const UserFunctionalitiesModal: React.FC<Props> = ({
     }
   };
 
-  // Cada funcionalidade aparece uma única vez, agrupada pelo perfil (ROLE).
+  // Cada funcionalidade aparece uma única vez dentro do seu perfil (ROLE).
+  // A chave composta evita keys duplicadas caso o backend ainda retorne apelidos
+  // diferentes para o mesmo perfil.
   const uniqueItems = items.filter(
-    (item, index, all) => all.findIndex((i) => i.id === item.id) === index
+    (item, index, all) =>
+      all.findIndex(
+        (i) => (i.role || 'OUTROS') === (item.role || 'OUTROS') && i.id === item.id
+      ) === index
   );
   const roles = Array.from(new Set(uniqueItems.map((i) => i.role || 'OUTROS')));
 
@@ -112,17 +117,18 @@ export const UserFunctionalitiesModal: React.FC<Props> = ({
           </p>
         ) : (
           <div className="space-y-5 py-2">
-            {roles.map((role) => (
-              <div key={role}>
+            {roles.map((role) => {
+              const roleItems = uniqueItems.filter((item) => (item.role || 'OUTROS') === role);
+              if (roleItems.length === 0) return null;
+              return (
+              <div key={`role-${role}`}>
                 <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground mb-2">
                   {roleLabel(role)}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {uniqueItems
-                    .filter((item) => (item.role || 'OUTROS') === role)
-                    .map((item) => (
+                  {roleItems.map((item) => (
                       <label
-                        key={item.id}
+                        key={`${role}-${item.id}`}
                         className="flex items-start gap-3 rounded-lg border border-border p-3 cursor-pointer hover:bg-muted/40"
                       >
                         <Checkbox
@@ -139,7 +145,8 @@ export const UserFunctionalitiesModal: React.FC<Props> = ({
                     ))}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

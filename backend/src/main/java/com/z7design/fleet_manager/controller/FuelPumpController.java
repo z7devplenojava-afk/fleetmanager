@@ -1,9 +1,6 @@
 package com.z7design.fleet_manager.controller;
 
-import com.z7design.fleet_manager.dto.FuelDeliveryDTO;
-import com.z7design.fleet_manager.dto.FuelPumpDTO;
-import com.z7design.fleet_manager.dto.FuelPumpReadingDTO;
-import com.z7design.fleet_manager.dto.FuelTankDTO;
+import com.z7design.fleet_manager.dto.*;
 import com.z7design.fleet_manager.model.*;
 import com.z7design.fleet_manager.repository.UserRepository;
 import com.z7design.fleet_manager.service.FuelPumpService;
@@ -15,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -50,6 +48,25 @@ public class FuelPumpController {
         return ResponseEntity.ok(convertToDTO(fuelPumpService.saveTank(tank, companyId)));
     }
 
+    @PutMapping("/tanks/{id}")
+    public ResponseEntity<FuelTankDTO> updateTank(@PathVariable UUID id, @RequestBody FuelTankDTO dto, Authentication authentication) {
+        UUID companyId = getCompanyId(authentication);
+        return ResponseEntity.ok(convertToDTO(fuelPumpService.updateTank(id, dto, companyId)));
+    }
+
+    @DeleteMapping("/tanks/{id}")
+    public ResponseEntity<Void> deleteTank(@PathVariable UUID id, Authentication authentication) {
+        UUID companyId = getCompanyId(authentication);
+        fuelPumpService.deleteTank(id, companyId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/tanks/{id}/move")
+    public ResponseEntity<FuelTankDTO> moveTank(@PathVariable UUID id, @RequestBody MoveTankRequestDTO request, Authentication authentication) {
+        UUID companyId = getCompanyId(authentication);
+        return ResponseEntity.ok(convertToDTO(fuelPumpService.moveTank(id, request, companyId)));
+    }
+
     @GetMapping("/pumps")
     public ResponseEntity<List<FuelPumpDTO>> getPumps(Authentication authentication) {
         UUID companyId = getCompanyId(authentication);
@@ -69,6 +86,31 @@ public class FuelPumpController {
                 .garage(dto.getGarageId() != null ? Garage.builder().id(dto.getGarageId()).build() : null)
                 .build();
         return ResponseEntity.ok(convertToDTO(fuelPumpService.savePump(pump, companyId)));
+    }
+
+    @PutMapping("/pumps/{id}")
+    public ResponseEntity<FuelPumpDTO> updatePump(@PathVariable UUID id, @RequestBody FuelPumpDTO dto, Authentication authentication) {
+        UUID companyId = getCompanyId(authentication);
+        return ResponseEntity.ok(convertToDTO(fuelPumpService.updatePump(id, dto, companyId)));
+    }
+
+    @DeleteMapping("/pumps/{id}")
+    public ResponseEntity<Void> deletePump(@PathVariable UUID id, Authentication authentication) {
+        UUID companyId = getCompanyId(authentication);
+        fuelPumpService.deletePump(id, companyId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/pumps/{id}/move")
+    public ResponseEntity<FuelPumpDTO> movePump(@PathVariable UUID id, @RequestBody MovePumpRequestDTO request, Authentication authentication) {
+        UUID companyId = getCompanyId(authentication);
+        return ResponseEntity.ok(convertToDTO(fuelPumpService.movePump(id, request, companyId)));
+    }
+
+    @PostMapping("/import-fuel-nfe")
+    public ResponseEntity<Map<String, Object>> importFuelNfe(@RequestBody FuelNfeImportRequestDTO request, Authentication authentication) {
+        UUID companyId = getCompanyId(authentication);
+        return ResponseEntity.ok(fuelPumpService.importFuelNfe(request, companyId));
     }
 
     @GetMapping("/deliveries")

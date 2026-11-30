@@ -7,8 +7,10 @@ import com.z7design.fleet_manager.service.UserCompanyResolver;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
+import io.jsonwebtoken.security.SignatureException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
@@ -49,7 +51,9 @@ public class JwtService {
             String username = extractClaim(token, Claims::getSubject);
             log.debug("Username extraído do token: {}", username);
             return username;
-        } catch (ExpiredJwtException e) {
+        } catch (ExpiredJwtException | MalformedJwtException | SignatureException e) {
+            // Preserva o tipo para que o filtro de segurança responda 401 (TOKEN_INVALID
+            // / TOKEN_EXPIRADO) em vez de deixar a exceção virar 500.
             throw e;
         } catch (Exception e) {
             log.error("Erro ao extrair username do token: {}", e.getMessage());

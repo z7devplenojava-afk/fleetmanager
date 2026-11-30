@@ -10,9 +10,12 @@ import LoadingSpinner from '@/components/LoadingSpinner';
 import { format } from 'date-fns';
 import FuelDeliveryFormModal from './FuelDeliveryFormModal';
 import BoletoViewerModal from './BoletoViewerModal';
+import FuelNfeImportModal from './FuelNfeImportModal';
+import { FileUp } from 'lucide-react';
 
 export const FuelDeliveryManagement: React.FC = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [isNfeImportModalOpen, setIsNfeImportModalOpen] = useState(false);
     const [viewingBoleto, setViewingBoleto] = useState<{
         isOpen: boolean;
         boletoUrl?: string;
@@ -66,8 +69,11 @@ export const FuelDeliveryManagement: React.FC = () => {
                         <Button variant="outline" size="sm" onClick={handleRefreshAll} className="border-gray-600">
                             <RefreshCw size={16} className={`mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Sincronizar
                         </Button>
+                        <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium" onClick={() => setIsNfeImportModalOpen(true)}>
+                            <FileUp size={16} className="mr-1" /> Importar NF (PDF/XML)
+                        </Button>
                         <Button size="sm" className="bg-green-600 hover:bg-green-700" onClick={() => setIsModalOpen(true)}>
-                            <Plus size={16} className="mr-1" /> Nova NF & Boletos
+                            <Plus size={16} className="mr-1" /> Nova NF Manual
                         </Button>
                     </div>
                 </CardHeader>
@@ -182,6 +188,12 @@ export const FuelDeliveryManagement: React.FC = () => {
                 amount={viewingBoleto.amount}
                 dueDate={viewingBoleto.dueDate}
                 barcode={viewingBoleto.barcode}
+            />
+
+            <FuelNfeImportModal
+                isOpen={isNfeImportModalOpen}
+                onClose={() => setIsNfeImportModalOpen(false)}
+                onSuccess={handleRefreshAll}
             />
         </>
     );

@@ -12,4 +12,6 @@ import java.util.UUID;
 public interface FuelPumpRepository extends JpaRepository<FuelPump, UUID> {
     @EntityGraph(attributePaths = { "fuelTank", "fuelTank.garage", "garage" })
     List<FuelPump> findByCompanyId(UUID companyId);
+
+    List<FuelPump> findByFuelTankId(UUID fuelTankId);
 }

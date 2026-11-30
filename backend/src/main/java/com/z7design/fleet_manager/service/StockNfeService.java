@@ -2026,6 +2026,30 @@ public class StockNfeService {
             log.info("PDF da NF-e: sem duplicatas explícitas. Gerada parcela única de R$ {} com vencimento em {}", totalInvoiceAmount, defaultDue);
         }
 
+        // Extrai código de barras / linha digitável se presente nas linhas (ex: Dados Adicionais / Boleto)
+        Pattern boletoRegex = Pattern.compile("(?i)(?:BOLETO(?:_\\d+)?|LINHA\\s*DIGIT[AÁ]VEL|C[OÓ]D(?:IGO)?\\s*DE?\\s*BARRAS)[\\s:.-]*([0-9.\\s-]{40,65})");
+        String extractedBarcode = null;
+        for (String l : lines) {
+            Matcher bm = boletoRegex.matcher(l);
+            if (bm.find()) {
+                String candidate = bm.group(1).replaceAll("[^0-9]", "");
+                if (candidate.length() >= 44 && candidate.length() <= 48) {
+                    extractedBarcode = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (extractedBarcode != null && !extractedBarcode.isBlank()) {
+            final String barcodeFound = extractedBarcode;
+            for (StockNfeParsedDTO.StockNfeInstallmentDTO inst : installments) {
+                if (inst.getBarcode() == null || inst.getBarcode().isBlank()) {
+                    inst.setBarcode(barcodeFound);
+                    inst.setLinhaDigitavel(barcodeFound);
+                }
+            }
+        }
+
         return installments;
     }
 

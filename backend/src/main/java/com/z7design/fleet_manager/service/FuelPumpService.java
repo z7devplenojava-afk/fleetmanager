@@ -1,25 +1,26 @@
 package com.z7design.fleet_manager.service;
 
-import com.z7design.fleet_manager.model.FuelDelivery;
-import com.z7design.fleet_manager.model.FuelPump;
-import com.z7design.fleet_manager.model.FuelPumpReading;
-import com.z7design.fleet_manager.model.FuelTank;
-import com.z7design.fleet_manager.model.FuelTankAlertLog;
-import com.z7design.fleet_manager.repository.FuelDeliveryRepository;
-import com.z7design.fleet_manager.repository.FuelPumpReadingRepository;
-import com.z7design.fleet_manager.repository.FuelPumpRepository;
-import com.z7design.fleet_manager.repository.FuelTankAlertLogRepository;
-import com.z7design.fleet_manager.repository.FuelTankRepository;
+import com.z7design.fleet_manager.dto.FuelNfeImportRequestDTO;
+import com.z7design.fleet_manager.dto.FuelPumpDTO;
+import com.z7design.fleet_manager.dto.FuelTankDTO;
+import com.z7design.fleet_manager.dto.MovePumpRequestDTO;
+import com.z7design.fleet_manager.dto.MoveTankRequestDTO;
+import com.z7design.fleet_manager.model.*;
+import com.z7design.fleet_manager.model.enums.ExpenseStatus;
+import com.z7design.fleet_manager.model.enums.ExpenseType;
+import com.z7design.fleet_manager.repository.*;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.List;
-import java.util.UUID;
+import java.time.LocalDate;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class FuelPumpService {
 
     private final FuelTankRepository fuelTankRepository;
@@ -28,6 +29,9 @@ public class FuelPumpService {
     private final FuelPumpReadingRepository fuelPumpReadingRepository;
     private final FuelTankAlertService fuelTankAlertService;
     private final FuelTankAlertLogRepository fuelTankAlertLogRepository;
+    private final GarageRepository garageRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final SupplierRepository supplierRepository;
 
     // --- Tank Management ---
 
@@ -44,6 +48,56 @@ public class FuelPumpService {
         return fuelTankRepository.save(tank);
     }
 
+    @Transactional
+    public FuelTank updateTank(UUID id, FuelTankDTO dto, UUID companyId) {
+        FuelTank tank = fuelTankRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Tanque não encontrado"));
+        if (dto.getName() != null && !dto.getName().isBlank()) tank.setName(dto.getName());
+        if (dto.getCapacity() != null) tank.setCapacity(dto.getCapacity());
+        if (dto.getCurrentLevel() != null) tank.setCurrentLevel(dto.getCurrentLevel());
+        if (dto.getFuelType() != null) tank.setFuelType(dto.getFuelType());
+        if (dto.getGarageId() != null) {
+            Garage garage = garageRepository.findById(dto.getGarageId()).orElse(null);
+            tank.setGarage(garage);
+        }
+        return fuelTankRepository.save(tank);
+    }
+
+    @Transactional
+    public void deleteTank(UUID id, UUID companyId) {
+        FuelTank tank = fuelTankRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Tanque não encontrado"));
+        List<FuelPump> linkedPumps = fuelPumpRepository.findByFuelTankId(id);
+        if (linkedPumps != null && !linkedPumps.isEmpty()) {
+            throw new RuntimeException("Não é possível excluir o tanque pois existem " + linkedPumps.size()
+                    + " bomba(s) vinculada(s) a ele. Remova ou transfira as bombas primeiro.");
+        }
+        fuelTankRepository.delete(tank);
+    }
+
+    @Transactional
+    public FuelTank moveTank(UUID id, MoveTankRequestDTO request, UUID companyId) {
+        FuelTank tank = fuelTankRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Tanque não encontrado"));
+        Garage targetGarage = garageRepository.findById(request.getTargetGarageId())
+                .orElseThrow(() -> new RuntimeException("Garagem de destino não encontrada"));
+
+        tank.setGarage(targetGarage);
+        FuelTank savedTank = fuelTankRepository.save(tank);
+
+        if (Boolean.TRUE.equals(request.getMoveLinkedPumps())) {
+            List<FuelPump> pumps = fuelPumpRepository.findByFuelTankId(id);
+            if (pumps != null) {
+                for (FuelPump pump : pumps) {
+                    pump.setGarage(targetGarage);
+                    fuelPumpRepository.save(pump);
+                }
+            }
+        }
+        log.info("Tanque '{}' ({}) movido para a garagem '{}'", savedTank.getName(), id, targetGarage.getName());
+        return savedTank;
+    }
+
     // --- Pump Management ---
 
     @Transactional(readOnly = true)
@@ -56,6 +110,48 @@ public class FuelPumpService {
         if (pump.getLastMeterReading() == null) {
             pump.setLastMeterReading(BigDecimal.ZERO);
         }
+        return fuelPumpRepository.save(pump);
+    }
+
+    @Transactional
+    public FuelPump updatePump(UUID id, FuelPumpDTO dto, UUID companyId) {
+        FuelPump pump = fuelPumpRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Bomba não encontrada"));
+        if (dto.getName() != null && !dto.getName().isBlank()) pump.setName(dto.getName());
+        if (dto.getLastMeterReading() != null) pump.setLastMeterReading(dto.getLastMeterReading());
+        if (dto.getFuelTankId() != null) {
+            FuelTank tank = fuelTankRepository.findById(dto.getFuelTankId()).orElse(null);
+            if (tank != null) pump.setFuelTank(tank);
+        }
+        if (dto.getGarageId() != null) {
+            Garage garage = garageRepository.findById(dto.getGarageId()).orElse(null);
+            pump.setGarage(garage);
+        }
+        return fuelPumpRepository.save(pump);
+    }
+
+    @Transactional
+    public void deletePump(UUID id, UUID companyId) {
+        FuelPump pump = fuelPumpRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Bomba não encontrada"));
+        fuelPumpRepository.delete(pump);
+    }
+
+    @Transactional
+    public FuelPump movePump(UUID id, MovePumpRequestDTO request, UUID companyId) {
+        FuelPump pump = fuelPumpRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Bomba não encontrada"));
+        Garage targetGarage = garageRepository.findById(request.getTargetGarageId())
+                .orElseThrow(() -> new RuntimeException("Garagem de destino não encontrada"));
+
+        pump.setGarage(targetGarage);
+        if (request.getTargetFuelTankId() != null) {
+            FuelTank newTank = fuelTankRepository.findById(request.getTargetFuelTankId()).orElse(null);
+            if (newTank != null) {
+                pump.setFuelTank(newTank);
+            }
+        }
+        log.info("Bomba '{}' ({}) movida para a garagem '{}'", pump.getName(), id, targetGarage.getName());
         return fuelPumpRepository.save(pump);
     }
 
@@ -83,6 +179,135 @@ public class FuelPumpService {
         return fuelDeliveryRepository.save(delivery);
     }
 
+    /**
+     * Importa Nota Fiscal de Abastecimento Interno (DANFE/XML), soma a quantidade ao nível do(s) tanque(s) selecionado(s)
+     * e cria automaticamente o lançamento correspondente no Contas a Pagar com linha digitável/código de barras.
+     */
+    @Transactional
+    public Map<String, Object> importFuelNfe(FuelNfeImportRequestDTO request, UUID companyId) {
+        if (request == null) {
+            throw new IllegalArgumentException("Dados da NF não fornecidos.");
+        }
+        if (request.getAllocations() == null || request.getAllocations().isEmpty()) {
+            throw new IllegalArgumentException("Selecione pelo menos um tanque de destino para alocar o combustível.");
+        }
+
+        BigDecimal totalLitersProcessed = BigDecimal.ZERO;
+        List<FuelDelivery> savedDeliveries = new ArrayList<>();
+
+        LocalDate deliveryDate = request.getDeliveryDate() != null ? request.getDeliveryDate()
+                : (request.getIssueDate() != null ? request.getIssueDate() : LocalDate.now());
+
+        for (FuelNfeImportRequestDTO.TankAllocationDTO alloc : request.getAllocations()) {
+            if (alloc.getFuelTankId() == null || alloc.getLiters() == null || alloc.getLiters().compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            FuelTank tank = fuelTankRepository.findById(alloc.getFuelTankId())
+                    .orElseThrow(() -> new RuntimeException("Tanque não encontrado: " + alloc.getFuelTankId()));
+
+            BigDecimal current = tank.getCurrentLevel() != null ? tank.getCurrentLevel() : BigDecimal.ZERO;
+            tank.setCurrentLevel(current.add(alloc.getLiters()));
+            fuelTankRepository.save(tank);
+
+            fuelTankAlertService.onTankRefill(tank);
+
+            BigDecimal unitPrice = alloc.getPricePerLiter() != null ? alloc.getPricePerLiter() : request.getPricePerLiter();
+            BigDecimal totalAllocPrice = alloc.getTotalPrice() != null ? alloc.getTotalPrice()
+                    : (unitPrice != null ? unitPrice.multiply(alloc.getLiters()) : BigDecimal.ZERO);
+
+            FuelDelivery delivery = FuelDelivery.builder()
+                    .deliveryDate(deliveryDate)
+                    .invoiceNumber(request.getInvoiceNumber() != null ? request.getInvoiceNumber() : "S/N")
+                    .supplier(request.getSupplierName() != null ? request.getSupplierName() : "Fornecedor de Combustível")
+                    .liters(alloc.getLiters())
+                    .pricePerLiter(unitPrice != null ? unitPrice : BigDecimal.ZERO)
+                    .totalPrice(totalAllocPrice)
+                    .fuelTank(tank)
+                    .companyId(companyId)
+                    .build();
+
+            savedDeliveries.add(fuelDeliveryRepository.save(delivery));
+            totalLitersProcessed = totalLitersProcessed.add(alloc.getLiters());
+        }
+
+        // Localizar ou registrar Fornecedor
+        Supplier supplier = null;
+        if (request.getSupplierCnpj() != null && !request.getSupplierCnpj().isBlank()) {
+            String rawCnpj = request.getSupplierCnpj().replaceAll("[^0-9]", "");
+            supplier = supplierRepository.findByCnpj(request.getSupplierCnpj())
+                    .or(() -> supplierRepository.findByCnpj(rawCnpj))
+                    .orElse(null);
+
+            if (supplier == null && request.getSupplierName() != null && !request.getSupplierName().isBlank()) {
+                supplier = new Supplier();
+                supplier.setName(request.getSupplierName());
+                supplier.setTradeName(request.getSupplierName());
+                supplier.setCnpj(request.getSupplierCnpj());
+                supplier.setAddress(request.getSupplierAddress());
+                supplier.setCompanyId(companyId);
+                supplier = supplierRepository.save(supplier);
+            }
+        }
+
+        // Gerar Título no Contas a Pagar (Invoice)
+        Invoice createdInvoice = null;
+        BigDecimal invoiceAmount = request.getTotalInvoiceAmount() != null && request.getTotalInvoiceAmount().compareTo(BigDecimal.ZERO) > 0
+                ? request.getTotalInvoiceAmount()
+                : savedDeliveries.stream().map(FuelDelivery::getTotalPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        if (invoiceAmount != null && invoiceAmount.compareTo(BigDecimal.ZERO) > 0) {
+            String invNum = request.getInvoiceNumber() != null && !request.getInvoiceNumber().isBlank()
+                    ? request.getInvoiceNumber()
+                    : "COMB-" + System.currentTimeMillis();
+
+            String uniqueInvNumber = invNum;
+            if (invoiceRepository.findFirstByInvoiceNumber(uniqueInvNumber).isPresent()) {
+                uniqueInvNumber = invNum + "-NF-" + (System.currentTimeMillis() % 10000);
+            }
+
+            LocalDate dueDate = request.getDueDate() != null ? request.getDueDate()
+                    : (request.getIssueDate() != null ? request.getIssueDate().plusDays(30) : LocalDate.now().plusDays(30));
+
+            String desc = "Combustível - NF " + (request.getInvoiceNumber() != null ? request.getInvoiceNumber() : "") +
+                    (request.getSupplierName() != null ? " - " + request.getSupplierName() : "");
+            if (desc.length() > 500) desc = desc.substring(0, 500);
+
+            String notes = "Entrada de combustível no tanque próprio via NF-e de Abastecimento Interno." +
+                    (request.getAccessKey() != null ? " Chave: " + request.getAccessKey() : "") +
+                    (request.getNotes() != null ? " " + request.getNotes() : "");
+
+            Invoice invoice = new Invoice();
+            invoice.setCompanyId(companyId);
+            invoice.setInvoiceNumber(uniqueInvNumber);
+            invoice.setDescription(desc);
+            invoice.setAmount(invoiceAmount);
+            invoice.setType(ExpenseType.VARIAVEL);
+            invoice.setStatus(ExpenseStatus.PENDENTE);
+            invoice.setIssueDate(request.getIssueDate() != null ? request.getIssueDate() : LocalDate.now());
+            invoice.setDueDate(dueDate);
+            invoice.setCategory("Combustível");
+            invoice.setNotes(notes);
+            invoice.setSupplier(supplier);
+            if (request.getBarcode() != null && !request.getBarcode().isBlank()) {
+                invoice.setBarcode(request.getBarcode());
+                invoice.setLinhaDigitavel(request.getBarcode());
+            }
+
+            createdInvoice = invoiceRepository.save(invoice);
+        }
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", true);
+        result.put("totalLiters", totalLitersProcessed);
+        result.put("deliveriesCount", savedDeliveries.size());
+        result.put("invoiceCreated", createdInvoice != null);
+        result.put("invoiceId", createdInvoice != null ? createdInvoice.getId() : null);
+        result.put("invoiceNumber", createdInvoice != null ? createdInvoice.getInvoiceNumber() : null);
+        result.put("barcode", createdInvoice != null ? createdInvoice.getBarcode() : null);
+
+        return result;
+    }
+
     // --- Readings (Output) ---
 
     @Transactional(readOnly = true)
@@ -97,21 +322,17 @@ public class FuelPumpService {
         FuelPump pump = fuelPumpRepository.findById(reading.getFuelPump().getId())
                 .orElseThrow(() -> new RuntimeException("Bomba não encontrada"));
 
-        // Calculate total liters if not provided
         if (reading.getTotalLiters() == null) {
             reading.setTotalLiters(reading.getFinalValue().subtract(reading.getInitialValue()));
         }
 
-        // Update Pump last reading
         pump.setLastMeterReading(reading.getFinalValue());
         fuelPumpRepository.save(pump);
 
-        // Update Tank Level (Deduct)
         FuelTank tank = pump.getFuelTank();
         tank.setCurrentLevel(tank.getCurrentLevel().subtract(reading.getTotalLiters()));
         fuelTankRepository.save(tank);
 
-        // Verificar e disparar alerta de patamar de nível se atingido
         fuelTankAlertService.checkAndTriggerTankAlert(tank);
 
         return fuelPumpReadingRepository.save(reading);
@@ -133,7 +354,6 @@ public class FuelPumpService {
         tank.setCurrentLevel(current.subtract(liters));
         fuelTankRepository.save(tank);
 
-        // Disparar verificação de alerta com envio WhatsApp aos responsáveis
         fuelTankAlertService.checkAndTriggerTankAlert(tank);
     }
 
@@ -148,3 +368,4 @@ public class FuelPumpService {
         return fuelTankAlertLogRepository.findAll();
     }
 }
+

@@ -14,9 +14,10 @@ interface FuelPumpFormModalProps {
     onClose: () => void;
     onSuccess: () => void;
     tanks: FuelTank[];
+    pumpToEdit?: FuelPump | null;
 }
 
-const FuelPumpFormModal: React.FC<FuelPumpFormModalProps> = ({ isOpen, onClose, onSuccess, tanks }) => {
+const FuelPumpFormModal: React.FC<FuelPumpFormModalProps> = ({ isOpen, onClose, onSuccess, tanks, pumpToEdit }) => {
     const { toast } = useToast();
     const [formData, setFormData] = useState({
         name: '',
@@ -32,18 +33,34 @@ const FuelPumpFormModal: React.FC<FuelPumpFormModalProps> = ({ isOpen, onClose, 
     });
 
     useEffect(() => {
-        if (isOpen) setFormData({ name: '', fuelTankId: '', lastMeterReading: '', garageId: '' });
-    }, [isOpen]);
+        if (isOpen) {
+            if (pumpToEdit) {
+                setFormData({
+                    name: pumpToEdit.name || '',
+                    fuelTankId: pumpToEdit.fuelTankId || '',
+                    lastMeterReading: pumpToEdit.lastMeterReading != null ? String(pumpToEdit.lastMeterReading) : '',
+                    garageId: pumpToEdit.garageId || ''
+                });
+            } else {
+                setFormData({ name: '', fuelTankId: '', lastMeterReading: '', garageId: '' });
+            }
+        }
+    }, [isOpen, pumpToEdit]);
 
     const mutation = useMutation({
-        mutationFn: (data: any) => fuelPumpService.createPump(data),
+        mutationFn: (data: any) => {
+            if (pumpToEdit) {
+                return fuelPumpService.updatePump(pumpToEdit.id, data);
+            }
+            return fuelPumpService.createPump(data);
+        },
         onSuccess: () => {
-            toast({ title: 'Sucesso', description: 'Bomba cadastrada com sucesso!' });
+            toast({ title: 'Sucesso', description: pumpToEdit ? 'Bomba atualizada com sucesso!' : 'Bomba cadastrada com sucesso!' });
             onSuccess();
             onClose();
         },
         onError: () => {
-            toast({ title: 'Erro', description: 'Ocorreu um erro ao cadastrar a bomba.', variant: 'destructive' });
+            toast({ title: 'Erro', description: 'Ocorreu um erro ao salvar a bomba.', variant: 'destructive' });
         }
     });
 
@@ -67,7 +84,7 @@ const FuelPumpFormModal: React.FC<FuelPumpFormModalProps> = ({ isOpen, onClose, 
         <Dialog open={isOpen} onOpenChange={onClose}>
             <DialogContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray">
                 <DialogHeader>
-                    <DialogTitle>Cadastrar Nova Bomba</DialogTitle>
+                    <DialogTitle>{pumpToEdit ? 'Editar Bomba de Combustível' : 'Cadastrar Nova Bomba'}</DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleSubmit} className="space-y-4 py-4">
                     <div className="space-y-2">

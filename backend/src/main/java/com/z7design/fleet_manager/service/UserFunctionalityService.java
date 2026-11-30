@@ -41,12 +41,16 @@ public class UserFunctionalityService {
 
         List<UserFunctionalityDTO> result = new ArrayList<>();
         if (roles != null) {
-            // Um mesmo recurso aparece em vários perfis: agrupamos por ROLE e
-            // eliminamos repetições dentro de cada perfil pelo id da funcionalidade.
+            // Perfis com nomes diferentes mas catálogo idêntico (ex.: GESTOR_DE_TRAFEGO
+            // e ENCARREGADO_DE_TRANSPORTES) são normalizados para um único grupo.
+            // Sem isso o mesmo id aparece várias vezes e a UI gera keys duplicadas.
+            Set<String> canonicalRoles = new LinkedHashSet<>();
             for (String role : roles) {
                 if (role == null || role.isBlank())
                     continue;
-                String roleName = role.trim().toUpperCase(java.util.Locale.ROOT);
+                canonicalRoles.add(canonicalRole(role));
+            }
+            for (String roleName : canonicalRoles) {
                 Map<String, RoleFunctionalityService.Functionality> byId = new LinkedHashMap<>();
                 for (RoleFunctionalityService.Functionality f
                         : roleFunctionalityService.getFunctionalitiesForRole(roleName)) {
@@ -118,6 +122,21 @@ public class UserFunctionalityService {
                         p -> p.getPermissionKey().substring(KEY_PREFIX.length()),
                         p -> Boolean.TRUE.equals(p.getEnabled()),
                         (a, b) -> b));
+    }
+
+    /** Agrupa apelidos de perfis que compartilham o mesmo catálogo de funcionalidades. */
+    private String canonicalRole(String role) {
+        String name = role.trim().toUpperCase(java.util.Locale.ROOT);
+        if (name.startsWith("ROLE_")) {
+            name = name.substring(5);
+        }
+        return switch (name) {
+            case "DRIVER" -> "MOTORISTA";
+            case "GESTOR_TRAFEGO", "GESTOR_DE_TRAFEGO", "ENCARREGADO_DE_TRANSPORTES",
+                    "ENCARREGADO_TRANSPORTES", "ENCARREGADO_DE_TRAFEGO", "ENCARREGADO_TRAFEGO" -> "GESTOR_TRAFEGO";
+            case "GESTOR_DE_MANUTENCAO", "ENCARREGADO_DE_MANUTENCAO" -> "MANUTENCAO";
+            default -> name;
+        };
     }
 
     private void validateTenantAccess(User target, User admin) {

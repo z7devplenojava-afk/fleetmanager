@@ -161,6 +161,106 @@ export const DriverDailyScheduleBoard: React.FC<DriverDailyScheduleBoardProps> =
       .catch(() => {});
   }, []);
 
+  // Clientes (escolas) e veículos aos quais o motorista foi escalado. Usado para
+  // limitar os campos "Veículo" e "Empresa / Cliente ou Linha" à sua própria escala.
+  const [assignedClientNames, setAssignedClientNames] = useState<string[]>([]);
+  const [assignedClientIds, setAssignedClientIds] = useState<string[]>([]);
+  const [assignedVehicleIds, setAssignedVehicleIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    scheduleService
+      .findMySchedules()
+      .then((schedules) => {
+        if (cancelled || !Array.isArray(schedules)) return;
+        const names = new Set<string>();
+        const clientIds = new Set<string>();
+        const vehicleIds = new Set<string>();
+        schedules.forEach((s: any) => {
+          const candidates = [
+            s.clientName,
+            s.client?.name,
+            s.workPost?.client?.name,
+            s.travelTrip?.client?.name,
+            s.route?.client?.name,
+            s.route?.name,
+            s.workPost?.name,
+            s.location?.name,
+          ];
+          candidates.forEach((value) => {
+            if (typeof value === 'string' && value.trim()) names.add(value.trim());
+          });
+          const cid = s.clientId || s.client?.id || s.workPost?.client?.id || s.travelTrip?.client?.id;
+          if (cid) clientIds.add(String(cid));
+          const vid = s.vehicleId || s.vehicle?.id;
+          if (vid) vehicleIds.add(String(vid));
+        });
+        setAssignedClientNames(Array.from(names).sort((a, b) => a.localeCompare(b, 'pt-BR')));
+        setAssignedClientIds(Array.from(clientIds));
+        setAssignedVehicleIds(Array.from(vehicleIds));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [driverId, driverName]);
+
+  // Só exibe no campo Veículo os veículos da escola/cliente do motorista
+  // (ou os veículos aos quais ele foi escalado diretamente).
+  const availableVehicles = useMemo(() => {
+    if (assignedClientNames.length === 0 && assignedVehicleIds.length === 0 && assignedClientIds.length === 0) {
+      return vehiclesList;
+    }
+    const normalize = (value: string) => value.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const names = assignedClientNames.map(normalize).filter((n) => n.length >= 4);
+    const ids = new Set(assignedClientIds);
+    const vids = new Set(assignedVehicleIds);
+    const driver = normalize(driverName || '');
+    return vehiclesList.filter((v: any) => {
+      const id = v.id != null ? String(v.id) : '';
+      if (id && vids.has(id)) return true;
+      const cid = v.clientId != null ? String(v.clientId) : '';
+      if (cid && ids.has(cid)) return true;
+      const cname = normalize(String(v.clientName || v.clientEntity?.name || ''));
+      if (cname && names.some((n) => n.includes(cname) || cname.includes(n))) return true;
+      const assigned = normalize(String(v.assignedDriver || ''));
+      return Boolean(driver.length >= 4 && assigned && (assigned.includes(driver) || driver.includes(assigned)));
+    });
+  }, [vehiclesList, assignedClientNames, assignedClientIds, assignedVehicleIds, driverName]);
+
+  const clientOptionsForRow = useCallback(
+    (current?: string) => {
+      const options = [...assignedClientNames];
+      if (current && !options.some((n) => n.toLowerCase() === current.trim().toLowerCase())) {
+        options.unshift(current);
+      }
+      return options;
+    },
+    [assignedClientNames]
+  );
+
+  // Mantém a placa vinda da escala como opção selecionada mesmo que o veículo
+  // não esteja na lista filtrada (evita perder o valor ao abrir o select).
+  const vehicleOptions = useMemo(() => {
+    const list = [...availableVehicles];
+    if (
+      currentVehiclePlate &&
+      !list.some(
+        (v: any) =>
+          String(v.id) === currentVehicleId ||
+          String(v.plate || v.placa || '').trim().toLowerCase() === currentVehiclePlate.trim().toLowerCase()
+      )
+    ) {
+      list.unshift({
+        id: currentVehicleId || `current-${currentVehiclePlate}`,
+        plate: currentVehiclePlate,
+        model: currentVehicleModel,
+        clientName: '',
+      });
+    }
+    return list;
+  }, [availableVehicles, currentVehiclePlate, currentVehicleId, currentVehicleModel]);
+
   // Modal de gerenciamento de códigos de percurso por empresa
   const [isCodeModalOpen, setIsCodeModalOpen] = useState<boolean>(false);
   const [newCodeNumber, setNewCodeNumber] = useState<string>('');
@@ -910,36 +1010,25 @@ export const DriverDailyScheduleBoard: React.FC<DriverDailyScheduleBoardProps> =
                 <span className="text-[9px] text-emerald-400 font-normal">OK</span>
               )}
             </Label>
-            {currentVehiclePlate ? (
-              <div className="h-9 px-2.5 sm:px-3 rounded-lg border bg-background/80 flex items-center justify-between text-xs sm:text-sm font-bold">
-                <span className="truncate">{currentVehiclePlate}</span>
-                {currentVehicleModel && (
-                  <Badge variant="outline" className="text-[9px] ml-1 shrink-0 hidden sm:inline-flex">
-                    {currentVehicleModel}
-                  </Badge>
-                )}
-              </div>
-            ) : (
-              <select
-                value={currentVehicleId}
-                onChange={(e) => {
-                  const found = vehiclesList.find((v) => v.id === e.target.value);
-                  if (found) {
-                    setCurrentVehicleId(found.id);
-                    setCurrentVehiclePlate(found.plate || found.placa || '');
-                    setCurrentVehicleModel(found.model || found.modelo || '');
-                  }
-                }}
-                className="w-full h-9 rounded-lg border border-input bg-background/90 px-2 text-xs font-bold text-foreground focus:ring-1 focus:ring-primary"
-              >
-                <option value="">Selecione o veículo...</option>
-                {vehiclesList.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.plate || v.placa} {v.model || v.modelo ? `— ${v.model || v.modelo}` : ''}
-                  </option>
-                ))}
-              </select>
-            )}
+            <select
+              value={currentVehicleId || (currentVehiclePlate ? `current-${currentVehiclePlate}` : '')}
+              onChange={(e) => {
+                const found = vehicleOptions.find((v: any) => String(v.id) === e.target.value);
+                if (found) {
+                  setCurrentVehicleId(String(found.id).startsWith('current-') ? '' : String(found.id));
+                  setCurrentVehiclePlate(found.plate || found.placa || '');
+                  setCurrentVehicleModel(found.model || found.modelo || '');
+                }
+              }}
+              className="w-full h-9 rounded-lg border border-input bg-background/90 px-2 text-xs font-bold text-foreground focus:ring-1 focus:ring-primary"
+            >
+              <option value="">Selecione o veículo...</option>
+              {vehicleOptions.map((v: any) => (
+                <option key={v.id} value={v.id}>
+                  {v.plate || v.placa} {v.model || v.modelo ? `— ${v.model || v.modelo}` : ''}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </CardHeader>
@@ -1267,12 +1356,16 @@ export const DriverDailyScheduleBoard: React.FC<DriverDailyScheduleBoardProps> =
                     {/* Etapa 5: Empresa / Cliente ou Linha */}
                     <div className="space-y-1.5">
                       <Label className="text-xs font-bold uppercase text-muted-foreground">5. Empresa / Cliente ou Linha</Label>
-                      <Input
+                      <select
                         value={row.companyName}
                         onChange={(e) => handleRowChange(index, 'companyName', e.target.value)}
-                        placeholder="Ex: Petrobras, Linha 03..."
-                        className="h-11 text-xs sm:text-sm font-medium bg-background rounded-xl"
-                      />
+                        className="w-full h-11 px-3 rounded-xl border border-input bg-background text-xs sm:text-sm font-medium text-foreground focus:ring-1 focus:ring-primary"
+                      >
+                        <option value="">Selecione o cliente da escala...</option>
+                        {clientOptionsForRow(row.companyName).map((client) => (
+                          <option key={client} value={client}>{client}</option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                 );
@@ -1381,12 +1474,16 @@ export const DriverDailyScheduleBoard: React.FC<DriverDailyScheduleBoardProps> =
                         </td>
                         <td className="p-1.5 border-r border-border/60">
                           <div className="relative flex items-center gap-1">
-                            <Input
+                            <select
                               value={row.companyName}
                               onChange={(e) => handleRowChange(index, 'companyName', e.target.value)}
-                              placeholder="Cliente / Empresa..."
-                              className="h-8 text-xs font-medium"
-                            />
+                              className="w-full h-8 px-1.5 rounded-lg border border-input bg-background text-xs font-medium text-foreground focus:ring-1 focus:ring-primary"
+                            >
+                              <option value="">Cliente...</option>
+                              {clientOptionsForRow(row.companyName).map((client) => (
+                                <option key={client} value={client}>{client}</option>
+                              ))}
+                            </select>
                             {row.fromScale && (
                               <span
                                 title="Carregado da Escala de Motorista"
