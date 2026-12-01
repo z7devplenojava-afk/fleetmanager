@@ -25,6 +25,7 @@ const MobilizationPanel = lazy(() => import('@/components/frota/MobilizationPane
 const VeiculoFormModal = lazy(() => import('@/components/frota/VeiculoFormModal'));
 const VeiculoEditModal = lazy(() => import('@/components/frota/VeiculoEditModal'));
 const AbastecimentoInternoFormModal = lazy(() => import('@/components/frota/AbastecimentoInternoFormModal'));
+const AbastecimentoInternoTab = lazy(() => import('@/components/frota/AbastecimentoInternoTab').then(m => ({ default: m.AbastecimentoInternoTab })));
 const AbastecimentoExternoFormModal = lazy(() => import('@/components/frota/AbastecimentoExternoFormModal'));
 const AbastecimentoExternoReport = lazy(() => import('@/components/frota/AbastecimentoExternoReport'));
 const MultaFormModal = lazy(() => import('@/components/frota/MultaFormModal'));
@@ -1606,18 +1607,19 @@ const Frota: React.FC = () => {
               </TabsList>
 
               <TabsContent value="interno" className="mt-4">
-                <AbastecimentosTable
-                  abastecimentos={fuelRecords || []}
-                  veiculos={veiculosComponent}
-                  onRefresh={refetchFuelRecords}
+                <AbastecimentoInternoTab
+                  fuelRecords={fuelRecords || []}
+                  vehicles={vehicles || []}
+                  onRefresh={handleAbastecimentoSuccess}
+                  isLoading={fuelRecordsLoading}
                 />
               </TabsContent>
 
               <TabsContent value="externo" className="mt-4">
                 <AbastecimentoExternoReport
                   fuelRecords={fuelRecords || []}
-                  veiculos={veiculosComponent}
-                  onRefresh={refetchFuelRecords}
+                  veiculos={vehicles || []}
+                  onRefresh={handleAbastecimentoSuccess}
                 />
               </TabsContent>
             </Tabs>
