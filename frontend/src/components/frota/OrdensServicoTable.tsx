@@ -144,7 +144,7 @@ const OrdensServicoTable: React.FC<OrdensServicoTableProps> = ({ onRefresh, onEd
             </SelectTrigger>
             <SelectContent className="bg-seguranca-graphite border-gray-600">
               <SelectItem value="ALL">Todos os tipos</SelectItem>
-              {Object.values(MaintenanceType).map(t => (
+              {Array.from(new Set(Object.values(MaintenanceType))).map(t => (
                 <SelectItem key={t} value={t}>{t}</SelectItem>
               ))}
             </SelectContent>

@@ -38,7 +38,14 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { clientService, Client } from '@/services/clientService';
 import fleetService from '@/services/fleetService';
-import fleetWorkOrderService, { FleetWorkOrder, MaintenanceType } from '@/services/fleetWorkOrderService';
+import fleetWorkOrderService, {
+    FleetWorkOrder,
+    MaintenanceType,
+    WorkOrderStatus,
+    WorkOrderPriority,
+    LaborType,
+    WorkOrderItemType
+} from '@/services/fleetWorkOrderService';
 import { generateFleetWorkOrderPDFBlob } from '@/utils/fleetWorkOrderPDFGenerator';
 import { Vehicle } from '@/types/fleet';
 import { useToast } from '@/hooks/use-toast';

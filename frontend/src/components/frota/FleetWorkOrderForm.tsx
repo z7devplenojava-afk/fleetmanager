@@ -1076,12 +1076,12 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             overrideTemplateModel?: string
         ) => {
             setIsLoadingChecklist(true);
+            const targetTemplate = overrideTemplateModel || formData.preventiveModel || 'MODELO_2';
             try {
                 const targetVehId = overrideVehicleId || formData.vehicleId;
                 const currentVeh = vehicles.find(v => v.id === targetVehId);
                 const vType = (currentVeh?.vehicleType || '').toUpperCase();
                 const modelStr = ((currentVeh?.model || '') + ' ' + (currentVeh?.brand || '')).toUpperCase();
-                const targetTemplate = overrideTemplateModel || formData.preventiveModel || 'MODELO_2';
 
                 // Detecta se é VAN, MICRO-ÔNIBUS ou ÔNIBUS
                 let filterType = 'BUS';

@@ -305,7 +305,7 @@ const MotoristasTable: React.FC<MotoristasTableProps> = ({
                       }}
                       className="h-9 px-3 text-xs border-yellow-500/60 text-yellow-400 hover:bg-yellow-500/10 active:scale-95"
                     >
-                      <Edit3 className="mr-1.5 h-3.5 w-3.5" />
+                      <Edit className="mr-1.5 h-3.5 w-3.5" />
                       Editar
                     </Button>
                   )}
