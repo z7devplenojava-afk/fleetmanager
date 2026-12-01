@@ -83,6 +83,9 @@ export interface MaterialRequisition {
   deliveredByName?: string;
   receivedByName?: string;
   deliveryNotes?: string;
+  standalone?: boolean;
+  unitCost?: number;
+  estimatedTotalCost?: number;
 }
 
 export interface CreateRequisitionPayload {
@@ -96,6 +99,11 @@ export interface CreateRequisitionPayload {
   urgency: RequisitionUrgency;
   justification: string;
   originDepartment?: string;
+  standalone?: boolean;
+  deductStockImmediately?: boolean;
+  batteryId?: string;
+  receivedByName?: string;
+  deliveryNotes?: string;
 }
 
 export interface UpdateRequisitionPayload {

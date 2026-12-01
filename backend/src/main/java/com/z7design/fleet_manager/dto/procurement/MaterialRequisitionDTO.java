@@ -64,4 +64,9 @@ public class MaterialRequisitionDTO {
     private String deliveredByName;
     private String receivedByName;
     private String deliveryNotes;
+
+    // Classificação e Custo Estimado para Relatórios
+    private boolean standalone;
+    private BigDecimal unitCost;
+    private BigDecimal estimatedTotalCost;
 }

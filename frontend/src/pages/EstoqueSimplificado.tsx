@@ -26,6 +26,7 @@ import {
   CircleDot,
   BatteryCharging,
   ClipboardCheck,
+  ClipboardList,
   Printer,
   Sparkles,
   ArrowUpRight,
@@ -716,6 +717,13 @@ const EstoqueSimplificado: React.FC = () => {
                 Requisições / Compras
               </TabsTrigger>
               <TabsTrigger 
+                value="standalone-requisitions" 
+                className="data-[state='active']:bg-gradient-to-r data-[state='active']:from-seguranca-red data-[state='active']:to-seguranca-darkred data-[state='active']:text-white data-[state='active']:shadow-md border border-transparent rounded-xl px-3.5 py-2 text-xs font-semibold text-gray-300 transition-all hover:text-white"
+              >
+                <ClipboardList className="h-3.5 w-3.5 mr-2 text-emerald-400" />
+                Requisições Avulsas
+              </TabsTrigger>
+              <TabsTrigger 
                 value="epi-forms" 
                 className="data-[state='active']:bg-gradient-to-r data-[state='active']:from-seguranca-red data-[state='active']:to-seguranca-darkred data-[state='active']:text-white data-[state='active']:shadow-md border border-transparent rounded-xl px-3.5 py-2 text-xs font-semibold text-gray-300 transition-all hover:text-white"
               >
@@ -773,7 +781,11 @@ const EstoqueSimplificado: React.FC = () => {
           </TabsContent>
 
           <TabsContent value="requisitions" className="mt-6">
-            <StockRequisitionsTab onRefreshStock={handleRefresh} />
+            <StockRequisitionsTab onRefreshStock={handleRefresh} mode="all" />
+          </TabsContent>
+
+          <TabsContent value="standalone-requisitions" className="mt-6">
+            <StockRequisitionsTab onRefreshStock={handleRefresh} mode="standalone" />
           </TabsContent>
 
           <TabsContent value="epi-forms" className="mt-6">

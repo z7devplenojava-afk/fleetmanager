@@ -14,7 +14,9 @@ import {
   Loader2,
   Calendar,
   Zap,
-  Info
+  Info,
+  FileUp,
+  ClipboardList
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,6 +29,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { vehicleBatteryService, VehicleBattery } from '@/services/vehicleBatteryService';
 import { fleetService } from '@/services/fleetService';
+import { StockNfeImportModal } from './StockNfeImportModal';
+import { StandaloneRequisitionModal } from './StandaloneRequisitionModal';
 
 export const StockBatteriesTab: React.FC = () => {
   const { toast } = useToast();
@@ -53,6 +57,9 @@ export const StockBatteriesTab: React.FC = () => {
   const [submittingRemove, setSubmittingRemove] = useState(false);
 
   const [newModalOpen, setNewModalOpen] = useState(false);
+  const [nfeModalOpen, setNfeModalOpen] = useState(false);
+  const [reqModalOpen, setReqModalOpen] = useState(false);
+  const [selectedBatteryForReq, setSelectedBatteryForReq] = useState<VehicleBattery | null>(null);
   const [submittingNew, setSubmittingNew] = useState(false);
   const [newForm, setNewForm] = useState({
     batteryCode: '',
@@ -304,7 +311,28 @@ export const StockBatteriesTab: React.FC = () => {
             Rastreabilidade individual por Serial, CCA, Garantia, Instalação em Veículos e Baixa/Sucata.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setNfeModalOpen(true)}
+            className="border-amber-500/60 text-amber-500 hover:bg-amber-500/10"
+          >
+            <FileUp className="w-4 h-4 mr-2" />
+            Importar NF-e
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setSelectedBatteryForReq(null);
+              setReqModalOpen(true);
+            }}
+            className="border-emerald-500/60 text-emerald-500 hover:bg-emerald-500/10"
+          >
+            <ClipboardList className="w-4 h-4 mr-2" />
+            Requisição Avulsa
+          </Button>
           <Button variant="outline" size="sm" onClick={loadData} disabled={loading}>
             <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
@@ -485,18 +513,33 @@ export const StockBatteriesTab: React.FC = () => {
                             Remover / Baixar
                           </Button>
                         ) : (
-                          <Button 
-                            variant="default" 
-                            size="sm"
-                            className="text-xs bg-blue-600 hover:bg-blue-700 text-white"
-                            onClick={() => {
-                              setSelectedBatteryForInstall(bat);
-                              setInstallModalOpen(true);
-                            }}
-                          >
-                            <Truck className="w-3.5 h-3.5 mr-1" />
-                            Instalar na Frota
-                          </Button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-xs border-emerald-500/60 text-emerald-500 hover:bg-emerald-500/10"
+                              onClick={() => {
+                                setSelectedBatteryForReq(bat);
+                                setReqModalOpen(true);
+                              }}
+                              title="Gerar requisição avulsa desta bateria com atualização de estoque"
+                            >
+                              <ClipboardList className="w-3.5 h-3.5 mr-1" />
+                              Requisitar
+                            </Button>
+                            <Button 
+                              variant="default" 
+                              size="sm"
+                              className="text-xs bg-blue-600 hover:bg-blue-700 text-white"
+                              onClick={() => {
+                                setSelectedBatteryForInstall(bat);
+                                setInstallModalOpen(true);
+                              }}
+                            >
+                              <Truck className="w-3.5 h-3.5 mr-1" />
+                              Instalar na Frota
+                            </Button>
+                          </div>
                         )
                       )}
                     </td>
@@ -735,6 +778,21 @@ export const StockBatteriesTab: React.FC = () => {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Modal: Importar NF-e de Baterias */}
+      <StockNfeImportModal
+        open={nfeModalOpen}
+        onOpenChange={setNfeModalOpen}
+        onSuccess={loadData}
+      />
+
+      {/* Modal: Requisição Avulsa */}
+      <StandaloneRequisitionModal
+        open={reqModalOpen}
+        onOpenChange={setReqModalOpen}
+        initialBattery={selectedBatteryForReq}
+        onSuccess={loadData}
+      />
     </div>
   );
 };

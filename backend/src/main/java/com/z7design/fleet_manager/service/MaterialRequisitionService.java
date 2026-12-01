@@ -41,6 +41,7 @@ public class MaterialRequisitionService {
     private final ProcurementQuoteComparisonRepository comparisonRepository;
     private final ProcurementPurchaseOrderRepository purchaseOrderRepository;
     private final SystemNotificationService systemNotificationService;
+    private final VehicleBatteryRepository vehicleBatteryRepository;
 
     private User resolveCurrentUser() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -105,7 +106,8 @@ public class MaterialRequisitionService {
         }
 
         User currentUser = resolveCurrentUser();
-        String reqNumber = "REQ-" + System.currentTimeMillis() % 1000000;
+        boolean isStandalone = Boolean.TRUE.equals(dto.getStandalone()) || dto.getWorkOrderId() == null;
+        String reqNumber = (isStandalone ? "REQ-AV-" : "REQ-") + (System.currentTimeMillis() % 1000000);
 
         // Validar OS e Veículo
         FleetWorkOrder workOrder = null;
@@ -120,9 +122,37 @@ public class MaterialRequisitionService {
             vehicle = vehicleRepository.findById(dto.getVehicleId()).orElse(null);
         }
 
+        VehicleBattery linkedBattery = null;
+        if (dto.getBatteryId() != null) {
+            linkedBattery = vehicleBatteryRepository.findById(dto.getBatteryId()).orElse(null);
+        }
+
         StockItem stockItem = null;
         if (dto.getStockItemId() != null) {
             stockItem = stockItemRepository.findById(dto.getStockItemId()).orElse(null);
+        }
+        // Se for bateria vinda da entrada de estoque, localizar StockItem via tag [STOCK_ITEM:uuid] ou código
+        if (stockItem == null && linkedBattery != null && linkedBattery.getNotes() != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[STOCK_ITEM:([0-9a-fA-F\\-]+)\\]").matcher(linkedBattery.getNotes());
+            if (m.find()) {
+                try {
+                    stockItem = stockItemRepository.findById(UUID.fromString(m.group(1))).orElse(null);
+                } catch (Exception ignored) {}
+            }
+            if (stockItem == null) {
+                java.util.regex.Matcher itemCodeMatcher = java.util.regex.Pattern.compile("Item:\\s*([^\\s\\[]+)").matcher(linkedBattery.getNotes());
+                if (itemCodeMatcher.find()) {
+                    String parsedCode = itemCodeMatcher.group(1).trim();
+                    stockItem = stockItemRepository.findByCode(parsedCode)
+                            .filter(si -> si.getCompanyId() == null || companyId.equals(si.getCompanyId()))
+                            .orElse(null);
+                }
+            }
+        }
+        if (stockItem == null && dto.getItemCode() != null && !dto.getItemCode().isBlank()) {
+            stockItem = stockItemRepository.findByCode(dto.getItemCode().trim())
+                    .filter(si -> si.getCompanyId() == null || companyId.equals(si.getCompanyId()))
+                    .orElse(null);
         }
 
         // Definir meta de SLA com base na urgência
@@ -132,6 +162,25 @@ public class MaterialRequisitionService {
                 ? dto.getOriginDepartment().trim().toUpperCase()
                 : "OPERATIONAL";
 
+        BigDecimal reqQty = dto.getQuantity() != null && dto.getQuantity().compareTo(BigDecimal.ZERO) > 0
+                ? dto.getQuantity()
+                : BigDecimal.ONE;
+
+        // Status inicial: se for requisição avulsa e o item tiver saldo em estoque, já fica pronto para entrega (RESERVED_STOCK)
+        MaterialRequisition.RequisitionStatus initialStatus = MaterialRequisition.RequisitionStatus.PENDING_CHECK;
+        if (isStandalone && stockItem != null && stockItem.getCurrentQuantity() != null
+                && BigDecimal.valueOf(stockItem.getCurrentQuantity()).compareTo(reqQty) >= 0) {
+            initialStatus = MaterialRequisition.RequisitionStatus.RESERVED_STOCK;
+        }
+
+        String deliveryNotesInitial = dto.getDeliveryNotes();
+        if (linkedBattery != null) {
+            String batTag = "[BAT_ID:" + linkedBattery.getId() + "]";
+            deliveryNotesInitial = (deliveryNotesInitial != null && !deliveryNotesInitial.isBlank())
+                    ? deliveryNotesInitial.trim() + " " + batTag
+                    : batTag;
+        }
+
         MaterialRequisition requisition = MaterialRequisition.builder()
                 .companyId(companyId)
                 .requisitionNumber(reqNumber)
@@ -139,16 +188,19 @@ public class MaterialRequisitionService {
                 .vehicleId(vehicle != null ? vehicle.getId() : null)
                 .stockItemId(stockItem != null ? stockItem.getId() : null)
                 .itemName(dto.getItemName())
-                .itemCode(dto.getItemCode() != null ? dto.getItemCode() : (stockItem != null ? stockItem.getCode() : null))
-                .quantity(dto.getQuantity() != null ? dto.getQuantity() : BigDecimal.ONE)
-                .unit(dto.getUnit() != null ? dto.getUnit() : "UN")
-                .urgency(dto.getUrgency())
+                .itemCode(dto.getItemCode() != null && !dto.getItemCode().isBlank()
+                        ? dto.getItemCode()
+                        : (stockItem != null ? stockItem.getCode() : (linkedBattery != null ? linkedBattery.getBatteryCode() : null)))
+                .quantity(reqQty)
+                .unit(dto.getUnit() != null && !dto.getUnit().isBlank() ? dto.getUnit() : (stockItem != null && stockItem.getUnitMeasure() != null ? stockItem.getUnitMeasure() : "UN"))
+                .urgency(dto.getUrgency() != null ? dto.getUrgency() : MaterialRequisition.UrgencyLevel.NORMAL)
                 .justification(dto.getJustification())
                 .requesterId(currentUser != null ? currentUser.getId() : null)
                 .requesterName(currentUser != null ? currentUser.getName() : "Sistema")
                 .originDepartment(originDept)
-                .status(MaterialRequisition.RequisitionStatus.PENDING_CHECK)
+                .status(initialStatus)
                 .slaTargetMinutes(slaTargetMinutes)
+                .deliveryNotes(deliveryNotesInitial)
                 .build();
 
         requisition = requisitionRepository.save(requisition);
@@ -157,6 +209,18 @@ public class MaterialRequisitionService {
         if (workOrder != null && workOrder.getStatus() != FleetWorkOrder.WorkOrderStatus.COMPLETED) {
             workOrder.setStatus(FleetWorkOrder.WorkOrderStatus.WAITING_PARTS);
             workOrderRepository.save(workOrder);
+        }
+
+        // Se solicitado baixa imediata no estoque (ex: retirada avulsa no almoxarifado ou requisição direta de bateria)
+        if (Boolean.TRUE.equals(dto.getDeductStockImmediately())) {
+            ConfirmDeliveryRequestDTO immediateDelivery = new ConfirmDeliveryRequestDTO();
+            immediateDelivery.setDeliveryDate(LocalDateTime.now());
+            immediateDelivery.setReceivedByName(
+                    dto.getReceivedByName() != null && !dto.getReceivedByName().isBlank()
+                            ? dto.getReceivedByName().trim()
+                            : (currentUser != null ? currentUser.getName() : "Solicitante"));
+            immediateDelivery.setNotes(dto.getDeliveryNotes());
+            return confirmDeliveryAndDeductStock(requisition.getId(), immediateDelivery);
         }
 
         return toDTO(requisition);
@@ -408,23 +472,30 @@ public class MaterialRequisitionService {
                 : (req.getRequesterName() != null ? req.getRequesterName() : "Mecânico / Solicitante");
         String notes = (dto != null) ? dto.getNotes() : null;
 
-        // Tentar localizar o StockItem associado
+        // Tentar localizar o StockItem associado (respeitando isolamento de tenant)
+        UUID reqCompanyId = req.getCompanyId();
         StockItem stockItem = null;
         if (req.getStockItemId() != null) {
             stockItem = stockItemRepository.findById(req.getStockItemId()).orElse(null);
         }
         if (stockItem == null && req.getItemCode() != null && !req.getItemCode().trim().isEmpty()) {
-            stockItem = stockItemRepository.findByCode(req.getItemCode()).orElse(null);
+            stockItem = stockItemRepository.findByCode(req.getItemCode().trim())
+                    .filter(si -> reqCompanyId == null || si.getCompanyId() == null || reqCompanyId.equals(si.getCompanyId()))
+                    .orElse(null);
         }
         if (stockItem == null && req.getItemName() != null) {
             List<StockItem> items = stockItemRepository.findByNameContainingIgnoreCase(req.getItemName());
-            if (!items.isEmpty()) {
-                stockItem = items.get(0);
-            }
+            stockItem = items.stream()
+                    .filter(si -> reqCompanyId == null || si.getCompanyId() == null || reqCompanyId.equals(si.getCompanyId()))
+                    .findFirst()
+                    .orElse(null);
         }
 
         // Se encontrou o item no estoque, dar baixa física e registrar movimentação
         if (stockItem != null) {
+            if (req.getStockItemId() == null) {
+                req.setStockItemId(stockItem.getId());
+            }
             int previousQty = stockItem.getCurrentQuantity() != null ? stockItem.getCurrentQuantity() : 0;
             int qtyToDeduct = req.getQuantity() != null ? req.getQuantity().intValue() : 1;
             int newQty = Math.max(0, previousQty - qtyToDeduct);
@@ -435,11 +506,14 @@ public class MaterialRequisitionService {
             // Criar movimentação de saída do estoque
             StockMovement movement = new StockMovement();
             movement.setStockItem(stockItem);
+            movement.setUnit(stockItem.getUnit());
+            movement.setUser(currentUser);
             movement.setMovementType(MovementType.SAIDA);
             movement.setReason(MovementReason.REPOSICAO);
             movement.setQuantity(qtyToDeduct);
             movement.setPreviousQuantity(previousQty);
             movement.setNewQuantity(newQty);
+            movement.setUnitCost(stockItem.getUnitCost() != null ? stockItem.getUnitCost() : stockItem.getAverageCost());
             movement.setEmployeeName(receivedBy);
             movement.setUserName(currentUser != null ? currentUser.getName() : "Almoxarifado");
             movement.setDocumentNumber(req.getRequisitionNumber());
@@ -450,17 +524,51 @@ public class MaterialRequisitionService {
                 woDesc = " | OS #" + req.getWorkOrder().getOsNumber();
             } else if (req.getWorkOrderId() != null) {
                 woDesc = " | OS Ref: " + req.getWorkOrderId();
+            } else {
+                woDesc = " | Requisição Avulsa";
             }
             String plateDesc = "";
             if (req.getVehicle() != null && req.getVehicle().getPlate() != null) {
                 plateDesc = " | Veículo: " + req.getVehicle().getPlate();
+            } else if (req.getVehicleId() != null) {
+                Vehicle veh = vehicleRepository.findById(req.getVehicleId()).orElse(null);
+                if (veh != null && veh.getPlate() != null) {
+                    plateDesc = " | Veículo: " + veh.getPlate();
+                }
             }
             String authDesc = (dto != null && dto.getAuthorizedByName() != null && !dto.getAuthorizedByName().trim().isEmpty())
                     ? " | Autorizado por: " + dto.getAuthorizedByName().trim()
                     : (req.getManagerApprovalName() != null ? " | Autorizado por: " + req.getManagerApprovalName() : "");
 
-            movement.setNotes("Baixa automática por entrega de Requisição #" + req.getRequisitionNumber() + woDesc + plateDesc + authDesc + (notes != null ? " | Obs: " + notes : ""));
+            String cleanNotes = notes != null ? notes.replaceAll("\\[BAT_ID:[^\\]]+\\]", "").trim() : null;
+            movement.setNotes("Baixa automática por entrega de Requisição #" + req.getRequisitionNumber() + woDesc + plateDesc + authDesc + (cleanNotes != null && !cleanNotes.isEmpty() ? " | Obs: " + cleanNotes : ""));
             stockMovementRepository.save(movement);
+        }
+
+        // Se houver bateria vinculada ([BAT_ID:uuid]), instalar no veículo informado ou registrar retirada na bateria
+        String existingNotesForBat = (req.getDeliveryNotes() != null ? req.getDeliveryNotes() : "") + " " + (notes != null ? notes : "");
+        java.util.regex.Matcher batMatcher = java.util.regex.Pattern.compile("\\[BAT_ID:([0-9a-fA-F\\-]+)\\]").matcher(existingNotesForBat);
+        if (batMatcher.find()) {
+            try {
+                UUID batId = UUID.fromString(batMatcher.group(1));
+                VehicleBattery battery = vehicleBatteryRepository.findById(batId).orElse(null);
+                if (battery != null && (reqCompanyId == null || battery.getCompanyId() == null || reqCompanyId.equals(battery.getCompanyId()))) {
+                    Vehicle targetVehicle = req.getVehicle();
+                    if (targetVehicle == null && req.getVehicleId() != null) {
+                        targetVehicle = vehicleRepository.findById(req.getVehicleId()).orElse(null);
+                    }
+                    if (targetVehicle != null) {
+                        battery.setVehicle(targetVehicle);
+                        battery.setInstallDate(deliveryDate.toLocalDate());
+                        battery.setStatus(VehicleBattery.BatteryStatus.ACTIVE);
+                    }
+                    String reqNote = "Requisitada via #" + req.getRequisitionNumber() + " por " + receivedBy;
+                    battery.setNotes((battery.getNotes() != null && !battery.getNotes().isBlank() ? battery.getNotes() + " | " : "") + reqNote);
+                    vehicleBatteryRepository.save(battery);
+                }
+            } catch (Exception e) {
+                log.warn("Aviso ao atualizar bateria vinculada à requisição {}: {}", req.getRequisitionNumber(), e.getMessage());
+            }
         }
 
         // Atualizar reservas de estoque vinculadas
@@ -667,20 +775,18 @@ public class MaterialRequisitionService {
         }
 
         String plate = null;
-        try {
-            if (r.getVehicle() != null && r.getVehicle().getPlate() != null) {
-                plate = r.getVehicle().getPlate();
-            } else if (r.getWorkOrder() != null && r.getWorkOrder().getVehicle() != null) {
-                plate = r.getWorkOrder().getVehicle().getPlate();
-            }
-        } catch (Exception ignored) {}
-
         String model = null;
         try {
-            if (r.getVehicle() != null && r.getVehicle().getModel() != null) {
-                model = r.getVehicle().getModel();
-            } else if (r.getWorkOrder() != null && r.getWorkOrder().getVehicle() != null) {
-                model = r.getWorkOrder().getVehicle().getModel();
+            Vehicle veh = r.getVehicle();
+            if (veh == null && r.getWorkOrder() != null) {
+                veh = r.getWorkOrder().getVehicle();
+            }
+            if (veh == null && r.getVehicleId() != null) {
+                veh = vehicleRepository.findById(r.getVehicleId()).orElse(null);
+            }
+            if (veh != null) {
+                plate = veh.getPlate();
+                model = veh.getModel();
             }
         } catch (Exception ignored) {}
 
@@ -722,6 +828,22 @@ public class MaterialRequisitionService {
                 deliveryEstDate = po.getDeliveryEstimatedDate();
             }
         } catch (Exception ignored) {}
+
+        BigDecimal unitCost = null;
+        try {
+            StockItem si = r.getStockItem();
+            if (si == null && r.getStockItemId() != null) {
+                si = stockItemRepository.findById(r.getStockItemId()).orElse(null);
+            }
+            if (si != null) {
+                unitCost = si.getUnitCost() != null ? si.getUnitCost() : si.getAverageCost();
+            }
+        } catch (Exception ignored) {}
+
+        BigDecimal estimatedTotalCost = totalAmount;
+        if (estimatedTotalCost == null && unitCost != null && r.getQuantity() != null) {
+            estimatedTotalCost = unitCost.multiply(r.getQuantity());
+        }
 
         return MaterialRequisitionDTO.builder()
                 .id(r.getId())
@@ -767,6 +889,9 @@ public class MaterialRequisitionService {
                 .deliveredByName(r.getDeliveredByName())
                 .receivedByName(r.getReceivedByName())
                 .deliveryNotes(r.getDeliveryNotes())
+                .standalone(r.getWorkOrderId() == null)
+                .unitCost(unitCost)
+                .estimatedTotalCost(estimatedTotalCost)
                 .build();
     }
 

@@ -184,13 +184,13 @@ public interface InvoiceRepository extends JpaRepository<Invoice, java.util.UUID
            "(CAST(:companyId AS uuid) IS NULL OR i.companyId = :companyId) AND " +
            "(:status IS NULL OR i.status = :status) AND " +
            "(:type IS NULL OR i.type = :type) AND " +
-           "(:supplierId IS NULL OR i.supplier.id = :supplierId) AND " +
-           "(:clientId IS NULL OR i.client.id = :clientId) AND " +
-           "(:unitId IS NULL OR i.unit.id = :unitId) AND " +
-           "(:category IS NULL OR i.category = :category) AND " +
-           "(:description IS NULL OR LOWER(i.description) LIKE LOWER(CONCAT('%', :description, '%')) OR LOWER(i.invoiceNumber) LIKE LOWER(CONCAT('%', :description, '%'))) AND " +
-           "(:startDate IS NULL OR i.dueDate >= :startDate) AND " +
-           "(:endDate IS NULL OR i.dueDate <= :endDate)")
+           "(CAST(:supplierId AS uuid) IS NULL OR i.supplier.id = :supplierId) AND " +
+           "(CAST(:clientId AS uuid) IS NULL OR i.client.id = :clientId) AND " +
+           "(CAST(:unitId AS uuid) IS NULL OR i.unit.id = :unitId) AND " +
+           "(CAST(:category AS string) IS NULL OR i.category = CAST(:category AS string)) AND " +
+           "(CAST(:description AS string) IS NULL OR LOWER(COALESCE(i.description, '')) LIKE LOWER(CONCAT('%', CAST(:description AS string), '%')) OR LOWER(COALESCE(i.invoiceNumber, '')) LIKE LOWER(CONCAT('%', CAST(:description AS string), '%'))) AND " +
+           "(CAST(:startDate AS java.time.LocalDate) IS NULL OR i.dueDate >= :startDate) AND " +
+           "(CAST(:endDate AS java.time.LocalDate) IS NULL OR i.dueDate <= :endDate)")
     Page<Invoice> findByAdvancedFiltersScoped(
         @Param("companyId") UUID companyId,
         @Param("status") ExpenseStatus status,

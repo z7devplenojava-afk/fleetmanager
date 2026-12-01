@@ -280,7 +280,7 @@ public class StockNfeService {
                     BigDecimal vProdItem = parseDecimal(getTagValue(prodEl, "vProd"));
 
                     // Detecção de bateria e pneu
-                    boolean isBattery = detectBattery(xProd);
+                    boolean isBattery = detectBattery(xProd, ncm);
                     boolean isTire = detectTire(xProd, ncm);
                     StockCategory suggestedCategory = detectCategory(xProd, isBattery, isTire);
                     String[] tireMeta = isTire ? StockService.extractTireMetadata(xProd, null) : new String[] { null, null, null };
@@ -2788,12 +2788,34 @@ public class StockNfeService {
     }
 
     private boolean detectBattery(String description, String ncm) {
+        String lower = description != null ? description.toLowerCase() : "";
+        // Evitar falsos positivos de acessórios/insumos relacionados a bateria
+        if (lower.contains("suporte") || lower.contains("cabo ") || lower.contains("cabos ")
+                || lower.contains("terminal") || lower.contains("borne") || lower.contains("bandeja")
+                || lower.contains("agua de bateria") || lower.contains("água de bateria")
+                || lower.contains("solucao") || lower.contains("solução")
+                || lower.contains("carregador") || lower.contains("testador")
+                || lower.contains("densimetro") || lower.contains("densímetro")
+                || lower.contains("chave geral")) {
+            return false;
+        }
         if (ncm != null && ncm.replaceAll("\\D", "").startsWith("8507")) {
             return true;
         }
-        if (description == null) return false;
-        String lower = description.toLowerCase();
-        return lower.contains("bateria") || lower.contains("battery") || lower.contains("acumulador");
+        if (lower.isEmpty()) return false;
+        if (lower.contains("bateria") || lower.contains("battery") || lower.contains("acumulador")) {
+            return true;
+        }
+        boolean hasElectricalSpec = lower.matches(".*\\b\\d{2,3}\\s*ah\\b.*") || lower.matches(".*\\b(12|24)\\s*v\\b.*");
+        if (hasElectricalSpec && (lower.contains("bat.") || lower.contains("bat ")
+                || lower.contains("moura") || lower.contains("heliar") || lower.contains("zetta")
+                || lower.contains("acdelco") || lower.contains("tudor") || lower.contains("cral")
+                || lower.contains("varta") || lower.contains("eletran") || lower.contains("pioneiro")
+                || lower.contains("kondor") || lower.contains("freedom") || lower.contains("jupiter")
+                || lower.contains("júpiter") || lower.contains("bosch"))) {
+            return true;
+        }
+        return false;
     }
 
     private boolean detectTire(String description) {

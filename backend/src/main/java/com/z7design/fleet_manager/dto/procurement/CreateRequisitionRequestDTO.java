@@ -38,4 +38,19 @@ public class CreateRequisitionRequestDTO {
     private String justification;
 
     private String originDepartment;
+
+    /** Indica requisição avulsa (sem vínculo obrigatório com OS) */
+    private Boolean standalone;
+
+    /** Quando true, executa a baixa imediata do saldo em estoque e registra a movimentação de saída */
+    private Boolean deductStockImmediately;
+
+    /** ID da bateria específica (opcional, quando requisitada a partir da aba Baterias) */
+    private UUID batteryId;
+
+    /** Nome de quem retirou/recebeu o material (usado na baixa imediata) */
+    private String receivedByName;
+
+    /** Observações adicionais da retirada/entrega */
+    private String deliveryNotes;
 }

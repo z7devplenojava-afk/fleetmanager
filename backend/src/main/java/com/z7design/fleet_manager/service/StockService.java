@@ -1999,10 +1999,28 @@ public class StockService {
     public boolean isBatteryItem(StockItem item) {
         if (item == null) return false;
         String name = ((item.getName() != null ? item.getName() : "") + " " + (item.getDescription() != null ? item.getDescription() : "")).toLowerCase();
-        if (item.getCategory() == StockCategory.PECAS_ELETRICA) {
-            return name.contains("bateria") || name.contains("battery") || name.contains("acumulador");
+        if (name.contains("suporte") || name.contains("cabo ") || name.contains("cabos ")
+                || name.contains("terminal") || name.contains("borne") || name.contains("bandeja")
+                || name.contains("agua de bateria") || name.contains("água de bateria")
+                || name.contains("solucao") || name.contains("solução")
+                || name.contains("carregador") || name.contains("testador")
+                || name.contains("densimetro") || name.contains("densímetro")
+                || name.contains("chave geral")) {
+            return false;
         }
-        return name.contains("bateria") || name.contains("battery") || name.contains("acumulador");
+        if (item.getNcm() != null && item.getNcm().replaceAll("\\D", "").startsWith("8507")) {
+            return true;
+        }
+        if (name.contains("bateria") || name.contains("battery") || name.contains("acumulador")) {
+            return true;
+        }
+        boolean hasElectricalSpec = name.matches(".*\\b\\d{2,3}\\s*ah\\b.*") || name.matches(".*\\b(12|24)\\s*v\\b.*");
+        return hasElectricalSpec && (name.contains("bat.") || name.contains("bat ")
+                || name.contains("moura") || name.contains("heliar") || name.contains("zetta")
+                || name.contains("acdelco") || name.contains("tudor") || name.contains("cral")
+                || name.contains("varta") || name.contains("eletran") || name.contains("pioneiro")
+                || name.contains("kondor") || name.contains("freedom") || name.contains("jupiter")
+                || name.contains("júpiter") || name.contains("bosch"));
     }
 
     public boolean isTireItem(StockItem item) {
@@ -2032,16 +2050,60 @@ public class StockService {
             docClean = docClean.substring(0, 10);
         }
 
-        String brand = (supplier != null && !supplier.isBlank()) 
-                ? supplier.trim() 
-                : (item.getSupplier() != null && !item.getSupplier().isBlank() ? item.getSupplier().trim() : "Moura");
+        String fullText = ((item.getName() != null ? item.getName() : "") + " " + (item.getDescription() != null ? item.getDescription() : "")).trim();
+        String upperText = fullText.toUpperCase();
+
+        // Detectar marca conhecida na descrição do item antes de usar o nome do fornecedor
+        String detectedBrand = null;
+        String[] knownBatteryBrands = {
+            "MOURA", "HELIAR", "ZETTA", "BOSCH", "ACDELCO", "TUDOR", "CRAL",
+            "VARTA", "ELETRAN", "PIONEIRO", "KONDOR", "AJAX", "FREEDOM", "ROUTE", "JUPITER", "JÚPITER"
+        };
+        for (String kb : knownBatteryBrands) {
+            if (upperText.contains(kb)) {
+                detectedBrand = kb.equals("ACDELCO") ? "ACDelco" : (kb.substring(0, 1) + kb.substring(1).toLowerCase());
+                break;
+            }
+        }
+        String brand = detectedBrand != null ? detectedBrand
+                : (supplier != null && !supplier.isBlank() ? supplier.trim()
+                : (item.getSupplier() != null && !item.getSupplier().isBlank() ? item.getSupplier().trim() : "Moura"));
         if (brand.length() > 60) brand = brand.substring(0, 60);
 
         String model = item.getName() != null && !item.getName().isBlank() ? item.getName().trim() : "Bateria Frota";
         if (model.length() > 60) model = model.substring(0, 60);
 
+        // Extrair tensão (ex: 12V, 24V)
+        String voltage = "12V";
+        java.util.regex.Matcher voltMatcher = java.util.regex.Pattern.compile("\\b(6|12|24)\\s*V\\b", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(fullText);
+        if (voltMatcher.find()) {
+            voltage = voltMatcher.group(1) + "V";
+        }
+
+        // Extrair capacidade em Ah (ex: 60Ah, 100Ah, 150Ah, 180Ah)
+        String capacity = "150Ah";
+        int ahValue = 150;
+        java.util.regex.Matcher ahMatcher = java.util.regex.Pattern.compile("\\b(\\d{2,3})\\s*AH\\b", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(fullText);
+        if (ahMatcher.find()) {
+            try {
+                ahValue = Integer.parseInt(ahMatcher.group(1));
+                capacity = ahValue + "Ah";
+            } catch (NumberFormatException ignored) {}
+        }
+
+        // Extrair CCA se informado, caso contrário estimar pela amperagem
+        int cca = ahValue <= 75 ? 500 : (ahValue <= 105 ? 750 : 950);
+        java.util.regex.Matcher ccaMatcher = java.util.regex.Pattern.compile("(?:CCA\\s*[:\\-]?\\s*(\\d{3,4})|(\\d{3,4})\\s*CCA)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(fullText);
+        if (ccaMatcher.find()) {
+            String ccaStr = ccaMatcher.group(1) != null ? ccaMatcher.group(1) : ccaMatcher.group(2);
+            try {
+                cca = Integer.parseInt(ccaStr);
+            } catch (NumberFormatException ignored) {}
+        }
+
         BigDecimal cost = unitCost != null ? unitCost : (item.getUnitCost() != null ? item.getUnitCost() : BigDecimal.ZERO);
         String movTag = movementId != null ? movementId.toString().substring(0, 8).toUpperCase() : "INIT";
+        String stockItemTag = item.getId() != null ? " [STOCK_ITEM:" + item.getId() + "]" : "";
 
         for (int i = 1; i <= quantity; i++) {
             long randSuffix = (System.currentTimeMillis() % 10000) + (long) (Math.random() * 900);
@@ -2053,18 +2115,18 @@ public class StockService {
                     .batteryCode(serialNumber)
                     .brand(brand)
                     .model(model)
-                    .voltage("12V")
-                    .capacity("150Ah")
-                    .ccaRating(950)
+                    .voltage(voltage)
+                    .capacity(capacity)
+                    .ccaRating(cca)
                     .status(VehicleBattery.BatteryStatus.ACTIVE)
                     .cost(cost)
                     .warrantyExpiryDate(java.time.LocalDate.now().plusMonths(18))
-                    .notes("Entrada em Estoque - Item: " + item.getCode() + " - NF: " + (documentNumber != null ? documentNumber : "N/I") + 
+                    .notes("Entrada em Estoque - Item: " + item.getCode() + stockItemTag + " - NF: " + (documentNumber != null ? documentNumber : "N/I") +
                            " [MOV:" + movTag + "]")
                     .build();
 
             vehicleBatteryRepository.save(battery);
-            log.info("🔋 Bateria individual cadastrada com sucesso: {} (NF: {})", serialNumber, documentNumber);
+            log.info("🔋 Bateria individual cadastrada com sucesso: {} ({} {} {}) (NF: {})", serialNumber, brand, voltage, capacity, documentNumber);
         }
     }
 

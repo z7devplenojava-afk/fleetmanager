@@ -23,7 +23,10 @@ import {
   ShieldAlert,
   Loader2,
   Trash2,
-  Building2
+  Building2,
+  Sparkles,
+  ClipboardList,
+  BarChart3
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,12 +51,15 @@ import fleetWorkOrderService, { FleetWorkOrder } from '@/services/fleetWorkOrder
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { employeeService } from '@/services/employeeService';
+import { StandaloneRequisitionModal } from './StandaloneRequisitionModal';
+import { RequisitionsReportModal } from './RequisitionsReportModal';
 
 interface StockRequisitionsTabProps {
   onRefreshStock?: () => void;
+  mode?: 'all' | 'standalone';
 }
 
-export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRefreshStock }) => {
+export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRefreshStock, mode = 'all' }) => {
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -68,6 +74,7 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [urgencyFilter, setUrgencyFilter] = useState<string>('ALL');
+  const [scopeFilter, setScopeFilter] = useState<'ALL' | 'STANDALONE' | 'WORK_ORDER'>(mode === 'standalone' ? 'STANDALONE' : 'ALL');
   const [categoryPill, setCategoryPill] = useState<'ALL' | 'TO_DELIVER' | 'TO_BUY' | 'COMPLETED' | 'EMERGENCY'>('ALL');
 
   // Seleção múltipla
@@ -76,6 +83,8 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
 
   // Estados de modais
   const [showNewModal, setShowNewModal] = useState(false);
+  const [showStandaloneModal, setShowStandaloneModal] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [selectedReq, setSelectedReq] = useState<MaterialRequisition | null>(null);
@@ -139,6 +148,9 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
 
   useEffect(() => {
     loadData();
+    const onStockChanged = () => loadData();
+    window.addEventListener('stock-data-changed', onStockChanged);
+    return () => window.removeEventListener('stock-data-changed', onStockChanged);
   }, [loadData]);
 
   const handleRefresh = async () => {
@@ -242,13 +254,9 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
     }
   };
 
-  // Submeter Nova Requisição
+  // Submeter Nova Requisição (OS opcional — permite também Requisição Avulsa)
   const handleCreateRequisition = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedWorkOrderId) {
-      toast({ title: 'Atenção', description: 'Selecione a Ordem de Serviço (OS) de referência.', variant: 'destructive' });
-      return;
-    }
     if (!customItemName.trim()) {
       toast({ title: 'Atenção', description: 'Informe o nome do item a ser requisitado.', variant: 'destructive' });
       return;
@@ -260,10 +268,11 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
 
     try {
       setIsSubmittingNew(true);
-      const wo = workOrders.find(w => w.id === selectedWorkOrderId);
+      const effectiveWoId = selectedWorkOrderId && selectedWorkOrderId !== '__NONE__' ? selectedWorkOrderId : undefined;
+      const wo = effectiveWoId ? workOrders.find(w => w.id === effectiveWoId) : undefined;
 
       const payload: CreateRequisitionPayload = {
-        workOrderId: selectedWorkOrderId,
+        workOrderId: effectiveWoId,
         vehicleId: wo?.vehicle?.id || wo?.vehicleId,
         stockItemId: selectedStockItemId || undefined,
         itemName: customItemName.trim(),
@@ -272,14 +281,17 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
         unit: reqUnit || 'UN',
         urgency: reqUrgency,
         justification: reqJustification.trim(),
-        originDepartment: reqOriginDepartment || undefined
+        originDepartment: reqOriginDepartment || undefined,
+        standalone: !effectiveWoId
       };
 
       await materialRequisitionService.createRequisition(payload);
 
       toast({
         title: '✅ Requisição Criada com Sucesso!',
-        description: `Requisição vinculada à OS #${wo?.osNumber || selectedWorkOrderId.slice(0, 8)} cadastrada no almoxarifado.`
+        description: effectiveWoId
+          ? `Requisição vinculada à OS #${wo?.osNumber || effectiveWoId.slice(0, 8)} cadastrada no almoxarifado.`
+          : 'Requisição Avulsa cadastrada no almoxarifado.'
       });
 
       setShowNewModal(false);
@@ -336,24 +348,44 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
     }
   };
 
+  // Escopo base (Todas / Avulsas / OS)
+  const scopedRequisitions = useMemo(() => {
+    if (scopeFilter === 'STANDALONE') {
+      return requisitions.filter(r => r.standalone === true || !r.workOrderId);
+    }
+    if (scopeFilter === 'WORK_ORDER') {
+      return requisitions.filter(r => r.standalone !== true && !!r.workOrderId);
+    }
+    return requisitions;
+  }, [requisitions, scopeFilter]);
+
+  const scopeCounts = useMemo(() => {
+    const standalone = requisitions.filter(r => r.standalone === true || !r.workOrderId).length;
+    return {
+      all: requisitions.length,
+      standalone,
+      workOrder: requisitions.length - standalone,
+    };
+  }, [requisitions]);
+
   // Métricas
   const kpis = useMemo(() => {
-    const total = requisitions.length;
-    const toBuy = requisitions.filter(r => 
+    const total = scopedRequisitions.length;
+    const toBuy = scopedRequisitions.filter(r => 
       ['PENDING_CHECK', 'WAITING_QUOTES', 'QUOTES_RECEIVED', 'APPROVED_BY_MANAGER', 'OC_GENERATED', 'WAITING_DELIVERY'].includes(r.status)
     ).length;
-    const toDeliver = requisitions.filter(r => 
+    const toDeliver = scopedRequisitions.filter(r => 
       ['RESERVED_STOCK', 'AVAILABLE_FOR_INSTALLATION'].includes(r.status)
     ).length;
-    const completed = requisitions.filter(r => r.status === 'INSTALLED_COMPLETED').length;
-    const emergencies = requisitions.filter(r => r.urgency === 'EMERGENCIA' && r.status !== 'INSTALLED_COMPLETED').length;
+    const completed = scopedRequisitions.filter(r => r.status === 'INSTALLED_COMPLETED').length;
+    const emergencies = scopedRequisitions.filter(r => r.urgency === 'EMERGENCIA' && r.status !== 'INSTALLED_COMPLETED').length;
 
     return { total, toBuy, toDeliver, completed, emergencies };
-  }, [requisitions]);
+  }, [scopedRequisitions]);
 
   // Filtragem
   const filteredRequisitions = useMemo(() => {
-    return requisitions.filter(req => {
+    return scopedRequisitions.filter(req => {
       // Filtro da pílula rápida
       if (categoryPill === 'TO_DELIVER') {
         if (!['RESERVED_STOCK', 'AVAILABLE_FOR_INSTALLATION'].includes(req.status)) return false;
@@ -391,7 +423,7 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
 
       return true;
     });
-  }, [requisitions, categoryPill, statusFilter, urgencyFilter, searchTerm]);
+  }, [scopedRequisitions, categoryPill, statusFilter, urgencyFilter, searchTerm]);
 
   // Variáveis derivadas de filteredRequisitions
   const pendingFiltered = filteredRequisitions.filter(r => r.status === 'PENDING_CHECK');
@@ -604,51 +636,95 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
             )}
 
             <Button
+              variant="outline"
               size="sm"
-              onClick={() => setShowNewModal(true)}
-              className="bg-seguranca-yellow text-black hover:bg-yellow-500 font-semibold text-xs gap-1.5"
+              onClick={() => setShowReportModal(true)}
+              className="border-amber-500/60 text-amber-300 hover:bg-amber-500/15 text-xs gap-1.5"
             >
-              <Plus className="h-4 w-4" />
-              Nova Requisição p/ OS
+              <BarChart3 className="h-3.5 w-3.5" />
+              Relatório
             </Button>
+
+            <Button
+              size="sm"
+              onClick={() => setShowStandaloneModal(true)}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs gap-1.5"
+            >
+              <ClipboardList className="h-4 w-4" />
+              Requisição Avulsa
+            </Button>
+
+            {mode !== 'standalone' && (
+              <Button
+                size="sm"
+                onClick={() => setShowNewModal(true)}
+                className="bg-seguranca-yellow text-black hover:bg-yellow-500 font-semibold text-xs gap-1.5"
+              >
+                <Plus className="h-4 w-4" />
+                Nova Requisição p/ OS
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* Pílulas de Filtro Rápido */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-gray-700/60">
-          <span className="text-xs font-medium text-gray-400 mr-1 flex items-center gap-1">
-            <Filter className="h-3 w-3" /> Visualização:
-          </span>
-          <button
-            onClick={() => setCategoryPill('ALL')}
-            className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all ${categoryPill === 'ALL' ? 'bg-seguranca-yellow text-black font-semibold shadow' : 'bg-seguranca-black/60 text-gray-300 hover:bg-seguranca-black'}`}
-          >
-            Todas ({kpis.total})
-          </button>
-          <button
-            onClick={() => setCategoryPill('TO_DELIVER')}
-            className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1 ${categoryPill === 'TO_DELIVER' ? 'bg-emerald-600 text-white font-semibold shadow' : 'bg-seguranca-black/60 text-emerald-400 hover:bg-seguranca-black'}`}
-          >
-            <Package className="h-3 w-3" /> Para Entregar ({kpis.toDeliver})
-          </button>
-          <button
-            onClick={() => setCategoryPill('TO_BUY')}
-            className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1 ${categoryPill === 'TO_BUY' ? 'bg-amber-600 text-white font-semibold shadow' : 'bg-seguranca-black/60 text-amber-400 hover:bg-seguranca-black'}`}
-          >
-            <ShoppingCart className="h-3 w-3" /> Para Comprar / Cotações ({kpis.toBuy})
-          </button>
-          <button
-            onClick={() => setCategoryPill('COMPLETED')}
-            className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1 ${categoryPill === 'COMPLETED' ? 'bg-blue-600 text-white font-semibold shadow' : 'bg-seguranca-black/60 text-blue-400 hover:bg-seguranca-black'}`}
-          >
-            <CheckCircle2 className="h-3 w-3" /> Entregues & Baixadas ({kpis.completed})
-          </button>
-          <button
-            onClick={() => setCategoryPill('EMERGENCY')}
-            className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1 ${categoryPill === 'EMERGENCY' ? 'bg-red-600 text-white font-semibold shadow' : 'bg-seguranca-black/60 text-red-400 hover:bg-seguranca-black'}`}
-          >
-            <AlertTriangle className="h-3 w-3" /> Emergências ({kpis.emergencies})
-          </button>
+        {/* Pílulas de Tipo (Todas / Avulsas / OS) + Filtro Rápido */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-gray-700/60">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-gray-400 mr-1 flex items-center gap-1">
+              <Filter className="h-3 w-3" /> Visualização:
+            </span>
+            <button
+              onClick={() => setCategoryPill('ALL')}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all ${categoryPill === 'ALL' ? 'bg-seguranca-yellow text-black font-semibold shadow' : 'bg-seguranca-black/60 text-gray-300 hover:bg-seguranca-black'}`}
+            >
+              Todas ({kpis.total})
+            </button>
+            <button
+              onClick={() => setCategoryPill('TO_DELIVER')}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1 ${categoryPill === 'TO_DELIVER' ? 'bg-emerald-600 text-white font-semibold shadow' : 'bg-seguranca-black/60 text-emerald-400 hover:bg-seguranca-black'}`}
+            >
+              <Package className="h-3 w-3" /> Para Entregar ({kpis.toDeliver})
+            </button>
+            <button
+              onClick={() => setCategoryPill('TO_BUY')}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1 ${categoryPill === 'TO_BUY' ? 'bg-amber-600 text-white font-semibold shadow' : 'bg-seguranca-black/60 text-amber-400 hover:bg-seguranca-black'}`}
+            >
+              <ShoppingCart className="h-3 w-3" /> Para Comprar / Cotações ({kpis.toBuy})
+            </button>
+            <button
+              onClick={() => setCategoryPill('COMPLETED')}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1 ${categoryPill === 'COMPLETED' ? 'bg-blue-600 text-white font-semibold shadow' : 'bg-seguranca-black/60 text-blue-400 hover:bg-seguranca-black'}`}
+            >
+              <CheckCircle2 className="h-3 w-3" /> Entregues & Baixadas ({kpis.completed})
+            </button>
+            <button
+              onClick={() => setCategoryPill('EMERGENCY')}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all flex items-center gap-1 ${categoryPill === 'EMERGENCY' ? 'bg-red-600 text-white font-semibold shadow' : 'bg-seguranca-black/60 text-red-400 hover:bg-seguranca-black'}`}
+            >
+              <AlertTriangle className="h-3 w-3" /> Emergências ({kpis.emergencies})
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-seguranca-black/70 p-1 rounded-lg border border-gray-700">
+            <button
+              onClick={() => setScopeFilter('ALL')}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium transition-all ${scopeFilter === 'ALL' ? 'bg-seguranca-yellow text-black font-semibold' : 'text-gray-300 hover:text-white'}`}
+            >
+              Todas ({scopeCounts.all})
+            </button>
+            <button
+              onClick={() => setScopeFilter('STANDALONE')}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium transition-all ${scopeFilter === 'STANDALONE' ? 'bg-emerald-600 text-white font-semibold' : 'text-emerald-300 hover:text-white'}`}
+            >
+              ✦ Avulsas ({scopeCounts.standalone})
+            </button>
+            <button
+              onClick={() => setScopeFilter('WORK_ORDER')}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium transition-all ${scopeFilter === 'WORK_ORDER' ? 'bg-amber-600 text-white font-semibold' : 'text-amber-300 hover:text-white'}`}
+            >
+              Com OS ({scopeCounts.workOrder})
+            </button>
+          </div>
         </div>
       </div>
 
@@ -664,15 +740,28 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
             <Package className="h-12 w-12 text-gray-500 mb-3" />
             <p className="text-seguranca-lightgray font-semibold text-lg">Nenhuma requisição encontrada</p>
             <p className="text-gray-400 text-sm max-w-md mt-1">
-              Não há requisições que correspondam aos filtros selecionados. Crie uma nova requisição associada a uma Ordem de Serviço.
+              {mode === 'standalone'
+                ? 'Não há requisições avulsas nos filtros selecionados. Gere uma requisição avulsa de bateria ou qualquer item do estoque.'
+                : 'Não há requisições que correspondam aos filtros selecionados. Crie uma nova requisição avulsa ou vinculada a uma Ordem de Serviço.'}
             </p>
-            <Button
-              onClick={() => setShowNewModal(true)}
-              className="mt-4 bg-seguranca-yellow text-black hover:bg-yellow-500 text-xs font-semibold"
-            >
-              <Plus className="h-4 w-4 mr-1.5" />
-              Criar Requisição de Peça
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2 mt-4">
+              <Button
+                onClick={() => setShowStandaloneModal(true)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              >
+                <ClipboardList className="h-4 w-4 mr-1.5" />
+                Nova Requisição Avulsa
+              </Button>
+              {mode !== 'standalone' && (
+                <Button
+                  onClick={() => setShowNewModal(true)}
+                  className="bg-seguranca-yellow text-black hover:bg-yellow-500 text-xs font-semibold"
+                >
+                  <Plus className="h-4 w-4 mr-1.5" />
+                  Criar Requisição p/ OS
+                </Button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -734,13 +823,20 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
                         </div>
                       </td>
 
-                      {/* OS e Veículo (Referência Obrigatória) */}
+                      {/* OS / Avulsa e Veículo */}
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="border-amber-500/50 bg-amber-500/10 text-amber-300 font-mono text-xs font-semibold px-2 py-0.5">
-                            <Wrench className="h-3 w-3 mr-1 text-amber-400" />
-                            {req.workOrderNumber || (req.workOrderId ? `OS-${req.workOrderId.slice(0, 8)}` : 'Sem OS')}
-                          </Badge>
+                          {req.workOrderId ? (
+                            <Badge variant="outline" className="border-amber-500/50 bg-amber-500/10 text-amber-300 font-mono text-xs font-semibold px-2 py-0.5">
+                              <Wrench className="h-3 w-3 mr-1 text-amber-400" />
+                              {req.workOrderNumber || `OS-${req.workOrderId.slice(0, 8)}`}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="border-emerald-500/50 bg-emerald-500/10 text-emerald-300 text-xs font-semibold px-2 py-0.5">
+                              <ClipboardList className="h-3 w-3 mr-1 text-emerald-400" />
+                              Requisição Avulsa
+                            </Badge>
+                          )}
                         </div>
                         {req.vehiclePlate && (
                           <div className="text-xs text-seguranca-lightgray font-semibold flex items-center gap-1.5 mt-1">
@@ -1100,22 +1196,25 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
           <DialogHeader>
             <DialogTitle className="text-xl font-bold flex items-center gap-2 text-seguranca-lightgray">
               <Plus className="h-5 w-5 text-seguranca-yellow" />
-              Nova Requisição de Material / Peça para OS
+              Nova Requisição de Material / Peça
             </DialogTitle>
             <DialogDescription className="text-gray-400 text-xs">
-              Toda requisição deve referenciar uma Ordem de Serviço (OS) e veículo correspondente.
+              Vincule a uma Ordem de Serviço (OS) ou deixe sem OS para criar uma Requisição Avulsa ao almoxarifado.
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleCreateRequisition} className="space-y-4 my-2">
-            {/* Seleção Obrigatória de Ordem de Serviço */}
+            {/* Seleção Opcional de Ordem de Serviço */}
             <div>
-              <Label className="text-xs text-gray-300 mb-1 block">Ordem de Serviço (OS) de Referência *</Label>
-              <Select value={selectedWorkOrderId} onValueChange={setSelectedWorkOrderId} required>
+              <Label className="text-xs text-gray-300 mb-1 block">Ordem de Serviço (OS) de Referência (Opcional)</Label>
+              <Select value={selectedWorkOrderId || '__NONE__'} onValueChange={(v) => setSelectedWorkOrderId(v === '__NONE__' ? '' : v)}>
                 <SelectTrigger className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs">
-                  <SelectValue placeholder="Selecione a Ordem de Serviço em andamento..." />
+                  <SelectValue placeholder="Requisição Avulsa (sem OS) ou selecione uma OS..." />
                 </SelectTrigger>
                 <SelectContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray max-h-60">
+                  <SelectItem value="__NONE__" className="text-xs text-emerald-300 font-medium">
+                    ✦ Requisição Avulsa (Sem Ordem de Serviço)
+                  </SelectItem>
                   {workOrders.map((wo) => (
                     <SelectItem key={wo.id} value={wo.id} className="text-xs">
                       #{wo.osNumber || wo.id.slice(0, 8)} · {wo.vehicle?.plate || 'Veículo N/D'} ({wo.vehicle?.model || ''}) - {wo.title || 'Manutenção'}
@@ -1423,6 +1522,24 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL: NOVA REQUISIÇÃO AVULSA (BATERIA OU QUALQUER ITEM COM BAIXA DE ESTOQUE) */}
+      <StandaloneRequisitionModal
+        open={showStandaloneModal}
+        onOpenChange={setShowStandaloneModal}
+        onSuccess={() => {
+          loadData();
+          if (onRefreshStock) onRefreshStock();
+        }}
+      />
+
+      {/* MODAL: RELATÓRIO DE REQUISIÇÕES (PDF / IMPRESSÃO + EXCEL CSV) */}
+      <RequisitionsReportModal
+        open={showReportModal}
+        onOpenChange={setShowReportModal}
+        requisitions={requisitions}
+        defaultScope={scopeFilter}
+      />
     </div>
   );
 };
