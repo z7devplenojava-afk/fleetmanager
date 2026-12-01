@@ -3,10 +3,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { VehicleFormSectionProps } from '../types';
-import { Users, MapPin, FileText, Phone, Mail, Building2, CheckCircle2 } from 'lucide-react';
+import { Users, MapPin, FileText, Phone, Mail, Building2, CheckCircle2, History, ArrowRight, Calendar, User } from 'lucide-react';
 import { clientService, Client } from '@/services/clientService';
 import { contractService, Contract } from '@/services/contractService';
 import { workPostService, WorkPost } from '@/services/workPostService';
+import { garageService, GarageMovement, MOVEMENT_REASON_LABELS } from '@/services/garageService';
+import fleetService from '@/services/fleetService';
 import { SearchableSelect, SearchableOption } from '@/components/frota/SearchableSelect';
 import { useQuery } from '@tanstack/react-query';
 
@@ -182,6 +184,100 @@ export const VehicleClientSection: React.FC<VehicleFormSectionProps> = ({ formDa
             handleInputChange('allocationStartDate', '');
             handleInputChange('allocationEndDate', '');
         }
+    };
+
+    const vehicleId = formData.vehicleId || '';
+
+    // Histórico de movimentações do veículo (garagens, transferências, check-in/out e clientes)
+    const { data: vehicleMovements = [] } = useQuery({
+        queryKey: ['vehicle-client-movements', vehicleId],
+        queryFn: async () => {
+            try {
+                return vehicleId ? await garageService.getVehicleMovements(vehicleId) : [];
+            } catch {
+                return [];
+            }
+        },
+        enabled: Boolean(vehicleId),
+        retry: 1,
+    });
+
+    // Histórico de abastecimentos do veículo para complementar clientes/obras atendidos
+    const { data: vehicleFuelHistory = [] } = useQuery({
+        queryKey: ['vehicle-client-fuel-history', vehicleId],
+        queryFn: async () => {
+            try {
+                return vehicleId ? await fleetService.getFuelRecordsByVehicle(vehicleId) : [];
+            } catch {
+                return [];
+            }
+        },
+        enabled: Boolean(vehicleId),
+        retry: 1,
+    });
+
+    // Consolidação de TODOS os clientes atendidos por este veículo (atual + histórico)
+    const attendedClientsSummary = React.useMemo(() => {
+        const map = new Map<string, {
+            name: string;
+            obras: Set<string>;
+            firstDate?: string;
+            lastDate?: string;
+            eventsCount: number;
+            isCurrent: boolean;
+        }>();
+
+        const currentName = (formData.clientName || formData.empresa || '').trim();
+        const upsert = (rawName?: string, obra?: string, dateStr?: string, isCurrent = false) => {
+            const name = (rawName || '').trim();
+            if (!name || name === '—' || name.toUpperCase() === 'OPERACIONAL') return;
+            const key = name.toUpperCase();
+            const cleanDate = dateStr ? (dateStr.includes('T') ? dateStr.split('T')[0] : dateStr.slice(0, 10)) : undefined;
+            const cur = map.get(key) || {
+                name,
+                obras: new Set<string>(),
+                firstDate: cleanDate,
+                lastDate: cleanDate,
+                eventsCount: 0,
+                isCurrent: false,
+            };
+            if (obra && obra.trim()) cur.obras.add(obra.trim());
+            if (isCurrent) cur.isCurrent = true;
+            cur.eventsCount += 1;
+            if (cleanDate) {
+                if (!cur.firstDate || cleanDate < cur.firstDate) cur.firstDate = cleanDate;
+                if (!cur.lastDate || cleanDate > cur.lastDate) cur.lastDate = cleanDate;
+            }
+            map.set(key, cur);
+        };
+
+        if (currentName) {
+            upsert(currentName, formData.obraSetorNome || '', formData.allocationStartDate || undefined, true);
+        }
+
+        vehicleMovements.forEach((m: GarageMovement) => {
+            if (m.clientName) {
+                upsert(m.clientName, m.toGarageName || m.fromGarageName || '', m.entryTime || m.createdAt);
+            }
+        });
+
+        vehicleFuelHistory.forEach((f: any) => {
+            if (f.clientName) {
+                upsert(f.clientName, f.obraName || '', f.date);
+            }
+        });
+
+        return Array.from(map.values()).sort((a, b) => {
+            if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+            return (b.lastDate || '').localeCompare(a.lastDate || '');
+        });
+    }, [formData.clientName, formData.empresa, formData.obraSetorNome, formData.allocationStartDate, vehicleMovements, vehicleFuelHistory]);
+
+    const fmtDateBr = (iso?: string) => {
+        if (!iso) return '—';
+        const clean = iso.includes('T') ? iso.split('T')[0] : iso;
+        const parts = clean.split('-');
+        return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : clean;
     };
 
     const clientOptions: SearchableOption[] = React.useMemo(() => {
@@ -442,6 +538,145 @@ export const VehicleClientSection: React.FC<VehicleFormSectionProps> = ({ formDa
                     </div>
                 </div>
             </div>
+
+            {/* Histórico de Clientes Atendidos e Movimentações do Veículo */}
+            {vehicleId && (
+                <div className="bg-gray-800/30 p-5 rounded-lg border border-gray-700 space-y-5">
+                    <div className="flex items-center justify-between border-b border-gray-700 pb-3">
+                        <div className="flex items-center gap-2">
+                            <div className="p-2 bg-cyan-500/20 rounded-lg">
+                                <History className="h-5 w-5 text-cyan-400" />
+                            </div>
+                            <div>
+                                <h3 className="text-base font-semibold text-white">
+                                    Clientes Atendidos &amp; Histórico de Movimentação
+                                </h3>
+                                <p className="text-xs text-gray-400">
+                                    Rastreabilidade de todos os clientes, obras e garagens pelos quais este veículo já atuou.
+                                </p>
+                            </div>
+                        </div>
+                        <span className="text-xs px-2.5 py-1 rounded-full bg-gray-900 border border-gray-700 text-gray-300 font-medium">
+                            {attendedClientsSummary.length} cliente(s) • {vehicleMovements.length} movimentação(ões)
+                        </span>
+                    </div>
+
+                    {/* Resumo de Clientes Atendidos */}
+                    <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                            Clientes Atendidos por este Veículo
+                        </p>
+                        {attendedClientsSummary.length === 0 ? (
+                            <div className="p-3 text-xs text-gray-400 bg-gray-900/40 rounded-lg border border-gray-700/60">
+                                Nenhum cliente registrado no histórico deste veículo até o momento.
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                {attendedClientsSummary.map((item) => (
+                                    <div
+                                        key={item.name}
+                                        className={`p-3 rounded-lg border text-xs space-y-1.5 ${
+                                            item.isCurrent
+                                                ? 'bg-indigo-950/40 border-indigo-500/60'
+                                                : 'bg-gray-900/50 border-gray-700'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-white truncate" title={item.name}>
+                                                {item.name}
+                                            </span>
+                                            {item.isCurrent && (
+                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-600 text-white font-bold shrink-0">
+                                                    ATUAL
+                                                </span>
+                                            )}
+                                        </div>
+                                        {item.obras.size > 0 && (
+                                            <div className="text-[11px] text-gray-300 truncate">
+                                                Obra / Setor: {Array.from(item.obras).join(', ')}
+                                            </div>
+                                        )}
+                                        <div className="text-[10px] text-gray-400 flex items-center justify-between pt-0.5">
+                                            <span className="flex items-center gap-1">
+                                                <Calendar className="h-3 w-3" />
+                                                {item.firstDate ? fmtDateBr(item.firstDate) : '—'}
+                                                {item.lastDate && item.lastDate !== item.firstDate ? ` → ${fmtDateBr(item.lastDate)}` : ''}
+                                            </span>
+                                            <span>{item.eventsCount} reg.</span>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Linha do Tempo de Movimentações */}
+                    <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                            Histórico de Movimentação (Garagens / Alocações / Transferências)
+                        </p>
+                        {vehicleMovements.length === 0 ? (
+                            <div className="p-4 text-center text-xs text-gray-400 bg-gray-900/40 rounded-lg border border-gray-700/60">
+                                Nenhuma movimentação de garagem ou transferência registrada para este veículo ainda.
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto rounded-lg border border-gray-700">
+                                <table className="w-full text-xs text-left">
+                                    <thead className="bg-gray-900/80 text-gray-400 uppercase text-[10px]">
+                                        <tr>
+                                            <th className="p-2.5">Data / Entrada</th>
+                                            <th className="p-2.5">Movimentação</th>
+                                            <th className="p-2.5">Cliente</th>
+                                            <th className="p-2.5">Motorista</th>
+                                            <th className="p-2.5">Motivo</th>
+                                            <th className="p-2.5 text-right">KM</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-700/60">
+                                        {vehicleMovements.map((m: GarageMovement) => (
+                                            <tr key={m.id} className="hover:bg-gray-800/40">
+                                                <td className="p-2.5 whitespace-nowrap text-gray-300">
+                                                    <div>{fmtDateBr(m.entryTime || m.createdAt)}</div>
+                                                    {m.exitTime && (
+                                                        <div className="text-[10px] text-gray-500">Saída: {fmtDateBr(m.exitTime)}</div>
+                                                    )}
+                                                </td>
+                                                <td className="p-2.5 text-white">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        {m.fromGarageName && (
+                                                            <>
+                                                                <span className="text-gray-400">{m.fromGarageName}</span>
+                                                                <ArrowRight className="h-3 w-3 text-cyan-400" />
+                                                            </>
+                                                        )}
+                                                        <span className="font-semibold">{m.toGarageName || m.movementType || 'Movimentação'}</span>
+                                                    </div>
+                                                </td>
+                                                <td className="p-2.5 text-indigo-300 font-medium">{m.clientName || '—'}</td>
+                                                <td className="p-2.5 text-gray-300">
+                                                    {m.driverName ? (
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <User className="h-3 w-3 text-gray-400" />
+                                                            {m.driverName}
+                                                        </span>
+                                                    ) : '—'}
+                                                </td>
+                                                <td className="p-2.5 text-gray-300">
+                                                    {MOVEMENT_REASON_LABELS[m.reason || ''] || m.reason || m.movementType || '—'}
+                                                    {m.reasonDetail && <span className="block text-[10px] text-gray-500">{m.reasonDetail}</span>}
+                                                </td>
+                                                <td className="p-2.5 text-right font-mono text-gray-300 whitespace-nowrap">
+                                                    {m.kmReading ? `${m.kmReading.toLocaleString('pt-BR')} km` : '—'}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

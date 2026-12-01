@@ -6,10 +6,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { VehicleFormSectionProps, AggregatedPaymentType } from '../types';
-import { UserCheck, DollarSign, FileText, Search, Building2, Plus, Sparkles, Check } from 'lucide-react';
-import { contasAPagarService, Supplier, CreateSupplierRequest } from '@/services/contasAPagarService';
+import { UserCheck, DollarSign, FileText, Building2, Plus, CheckCircle2, AlertTriangle, Clock, Receipt } from 'lucide-react';
+import { contasAPagarService, Supplier, CreateSupplierRequest, ContaAPagar } from '@/services/contasAPagarService';
 import { SearchableSelect, SearchableOption } from '@/components/frota/SearchableSelect';
 import SupplierFormModal from '@/components/estoque/SupplierFormModal';
+import { useQuery } from '@tanstack/react-query';
 
 const PAYMENT_TYPE_OPTIONS: { value: AggregatedPaymentType; label: string; icon: string }[] = [
     { value: 'DAILY', label: 'Diário', icon: '📅' },
@@ -50,12 +51,40 @@ export const VehicleAgregadoSection: React.FC<VehicleFormSectionProps> = ({ form
             return {
                 value: s.id,
                 label: `${s.name}${trade}`,
-                description: [doc, s.phone, s.email].filter(Boolean).join(' • '),
+                subtitle: [doc, s.phone, s.email].filter(Boolean).join(' • '),
                 badge: doc ? (doc.length > 14 ? 'CNPJ' : 'CPF') : 'Agregado',
                 keywords: [s.name, s.tradeName || '', doc, s.phone || '', s.email || ''].filter(Boolean),
             };
         });
     }, [suppliers]);
+
+    // Histórico de pagamentos / repasses do agregado no Contas a Pagar
+    const cleanPlate = (formData.placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const ownerNameUpper = (formData.aggregatedOwnerName || '').trim().toUpperCase();
+    const { data: aggregatedPayments = [] } = useQuery({
+        queryKey: ['vehicle-aggregated-payments', cleanPlate, ownerNameUpper],
+        queryFn: async () => {
+            try {
+                const all: ContaAPagar[] = await contasAPagarService.getContasAPagar({});
+                return (all || [])
+                    .filter((inv) => {
+                        const hay = `${inv.supplierName || ''} ${inv.description || ''} ${inv.notes || ''} ${inv.category || ''}`.toUpperCase();
+                        const matchOwner = ownerNameUpper.length >= 4 && hay.includes(ownerNameUpper);
+                        const matchPlateAndAgg =
+                            cleanPlate.length >= 6 &&
+                            hay.replace(/[^A-Z0-9\s]/g, '').includes(cleanPlate) &&
+                            (hay.includes('AGREGAD') || hay.includes('REPASSE') || hay.includes('FRETE') || hay.includes('LOCA'));
+                        return matchOwner || matchPlateAndAgg;
+                    })
+                    .sort((a, b) => (b.dueDate || '').localeCompare(a.dueDate || ''))
+                    .slice(0, 20);
+            } catch {
+                return [];
+            }
+        },
+        enabled: Boolean(formData.isAggregated && (ownerNameUpper.length >= 4 || cleanPlate.length >= 6)),
+        retry: 1,
+    });
 
     // Ao selecionar um Agregado da lista, preenche automaticamente os dados do proprietário
     const handleSelectAgregado = (supplierId: string) => {
@@ -91,21 +120,39 @@ export const VehicleAgregadoSection: React.FC<VehicleFormSectionProps> = ({ form
     return (
         <div className="space-y-6">
             <div className="bg-gray-800/30 p-4 rounded-lg border border-gray-700">
-                <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-2">
-                        <div className="p-2 bg-orange-500/20 rounded-lg">
-                            <UserCheck className="h-5 w-5 text-orange-400" />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-gray-700/70">
+                    <div className="flex items-center gap-2.5">
+                        <div className={`p-2 rounded-lg ${formData.isAggregated ? 'bg-orange-500/20' : 'bg-emerald-500/20'}`}>
+                            <UserCheck className={`h-5 w-5 ${formData.isAggregated ? 'text-orange-400' : 'text-emerald-400'}`} />
                         </div>
-                        <h3 className="text-lg font-semibold text-white">Gestão de Agregado</h3>
+                        <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <h3 className="text-lg font-semibold text-white">Vínculo de Agregado (Terceiro)</h3>
+                                <span
+                                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${
+                                        formData.isAggregated
+                                            ? 'bg-orange-600/30 text-orange-300 border border-orange-500/50'
+                                            : 'bg-emerald-600/25 text-emerald-300 border border-emerald-500/40'
+                                    }`}
+                                >
+                                    {formData.isAggregated ? 'Veículo de Agregado' : 'Veículo Próprio da Empresa'}
+                                </span>
+                            </div>
+                            <p className="text-xs text-gray-400">
+                                {formData.isAggregated
+                                    ? `Proprietário terceiro: ${formData.aggregatedOwnerName || 'Selecione ou informe abaixo'}`
+                                    : 'Ative a chave ao lado se este veículo pertence a um motorista ou parceiro agregado.'}
+                            </p>
+                        </div>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 shrink-0">
                         <Switch
                             id="isAggregated"
                             checked={formData.isAggregated}
                             onCheckedChange={(checked) => handleInputChange('isAggregated', checked)}
                         />
-                        <Label htmlFor="isAggregated" className="text-gray-300 text-sm cursor-pointer">
-                            Veículo de Agregado
+                        <Label htmlFor="isAggregated" className="text-gray-200 text-sm font-medium cursor-pointer">
+                            É veículo de Agregado?
                         </Label>
                     </div>
                 </div>
@@ -144,10 +191,11 @@ export const VehicleAgregadoSection: React.FC<VehicleFormSectionProps> = ({ form
                                             (formData.aggregatedOwnerCpfCnpj && (s.cnpj === formData.aggregatedOwnerCpfCnpj || s.registrationNumber === formData.aggregatedOwnerCpfCnpj))
                                     )?.id || ''
                                 }
+                                fallbackLabel={formData.aggregatedOwnerName || ''}
                                 onChange={handleSelectAgregado}
                                 placeholder={loadingSuppliers ? 'Carregando lista de agregados...' : 'Pesquise por nome, CPF/CNPJ ou telefone do agregado...'}
                                 searchPlaceholder="Digitar nome ou CPF/CNPJ..."
-                                emptyMessage="Nenhum agregado encontrado. Cadastre no botão ao lado."
+                                emptyText="Nenhum agregado encontrado. Cadastre no botão ao lado."
                                 className="bg-gray-900 border-gray-600 text-white"
                             />
                         </div>
@@ -294,6 +342,65 @@ export const VehicleAgregadoSection: React.FC<VehicleFormSectionProps> = ({ form
                                     />
                                 </div>
                             </div>
+                        </div>
+
+                        {/* Histórico de Pagamentos / Repasses ao Agregado */}
+                        <div className="pt-4 border-t border-gray-700/70 space-y-3">
+                            <p className="text-xs text-orange-400 uppercase tracking-wider font-semibold flex items-center gap-1.5">
+                                <Receipt className="h-3.5 w-3.5" />
+                                Repasses / Pagamentos do Agregado ({aggregatedPayments.length})
+                            </p>
+                            {aggregatedPayments.length === 0 ? (
+                                <div className="p-3 text-xs text-gray-400 bg-gray-900/40 rounded-lg border border-gray-700/60">
+                                    Nenhum pagamento/repasse encontrado no Contas a Pagar para este agregado ainda.
+                                </div>
+                            ) : (
+                                <div className="overflow-x-auto rounded-lg border border-gray-700">
+                                    <table className="w-full text-xs text-left">
+                                        <thead className="bg-gray-900/80 text-gray-400 uppercase text-[10px]">
+                                            <tr>
+                                                <th className="p-2">Descrição</th>
+                                                <th className="p-2">Vencimento</th>
+                                                <th className="p-2 text-right">Valor</th>
+                                                <th className="p-2 text-center">Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-gray-700/60">
+                                            {aggregatedPayments.map((p) => {
+                                                const st = (p.status || '').toUpperCase();
+                                                const isPaid = st === 'PAGA' || st === 'PAID';
+                                                const isOverdue = !isPaid && (st === 'VENCIDA' || st === 'OVERDUE');
+                                                return (
+                                                    <tr key={p.id}>
+                                                        <td className="p-2 text-gray-200">{p.description || p.invoiceNumber || 'Repasse Agregado'}</td>
+                                                        <td className="p-2 text-gray-300 whitespace-nowrap">
+                                                            {p.dueDate ? p.dueDate.split('T')[0].split('-').reverse().join('/') : '—'}
+                                                        </td>
+                                                        <td className="p-2 text-right font-mono font-semibold text-white whitespace-nowrap">
+                                                            R$ {(Number(p.amount) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                        </td>
+                                                        <td className="p-2 text-center whitespace-nowrap">
+                                                            {isPaid ? (
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-emerald-900/50 text-emerald-300">
+                                                                    <CheckCircle2 className="h-3 w-3" /> Pago
+                                                                </span>
+                                                            ) : isOverdue ? (
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-red-900/50 text-red-300">
+                                                                    <AlertTriangle className="h-3 w-3" /> Vencido
+                                                                </span>
+                                                            ) : (
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-amber-900/50 text-amber-300">
+                                                                    <Clock className="h-3 w-3" /> Pendente
+                                                                </span>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}
