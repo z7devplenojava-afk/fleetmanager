@@ -1429,7 +1429,7 @@ const Frota: React.FC = () => {
               👥 Agregados
             </TabsTrigger>
             <TabsTrigger value="mobilizacao" className="flex-shrink-0 min-w-max px-4 py-2 data-[state='active']:bg-seguranca-black data-[state='active']:text-seguranca-yellow">
-              Mobilização (PRD)
+              Mobilização
             </TabsTrigger>
             <TabsTrigger value="crlv" className="flex-shrink-0 min-w-max px-4 py-2 data-[state='active']:bg-blue-600 data-[state='active']:text-white text-blue-300 font-semibold flex items-center gap-1.5">
               <FileCheck size={15} /> Uploads CRLV / DUT
