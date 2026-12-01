@@ -37,9 +37,10 @@ const STATUS_CONFIG: Record<WorkOrderStatus, { label: string; color: string }> =
 
 interface OrdensServicoTableProps {
   onRefresh?: () => void;
+  onEdit?: (order: FleetWorkOrder) => void;
 }
 
-const OrdensServicoTable: React.FC<OrdensServicoTableProps> = ({ onRefresh }) => {
+const OrdensServicoTable: React.FC<OrdensServicoTableProps> = ({ onRefresh, onEdit }) => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
@@ -268,13 +269,11 @@ const OrdensServicoTable: React.FC<OrdensServicoTableProps> = ({ onRefresh }) =>
                     <DropdownMenuItem onClick={() => handleGeneratePDF(order)}>
                       <Eye className="mr-2 h-4 w-4" /> Visualizar PDF
                     </DropdownMenuItem>
-                    {onDuplicate && (
-                      <DropdownMenuItem onClick={() => onDuplicate(order)}>
-                        <Copy className="mr-2 h-4 w-4" /> Duplicar OS
-                      </DropdownMenuItem>
-                    )}
+                    <DropdownMenuItem onClick={() => handleDuplicate(order)}>
+                      <Copy className="mr-2 h-4 w-4" /> Duplicar OS
+                    </DropdownMenuItem>
                     <DropdownMenuItem
-                      onClick={() => setDeleteConfirmOrder(order)}
+                      onClick={() => setOrderToDelete(order)}
                       className="text-red-400 hover:text-red-300 focus:text-red-300"
                     >
                       <Trash2 className="mr-2 h-4 w-4" /> Excluir
