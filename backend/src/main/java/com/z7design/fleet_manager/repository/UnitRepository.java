@@ -72,7 +72,7 @@ public interface UnitRepository extends JpaRepository<Unit, UUID> {
     @Query(value = "SELECT EXISTS(SELECT 1 FROM units WHERE LOWER(name) = LOWER(:name))", nativeQuery = true)
     boolean existsByNameNative(@org.springframework.data.repository.query.Param("name") String name);
 
-    @Query(value = "SELECT u.* FROM units u WHERE (:companyId IS NULL OR u.company_id = :companyId) LIMIT 1", nativeQuery = true)
+    @Query(value = "SELECT u.* FROM units u WHERE (CAST(:companyId AS uuid) IS NULL OR u.company_id = CAST(:companyId AS uuid)) LIMIT 1", nativeQuery = true)
     Optional<Unit> findFirstByCompanyIdNative(@org.springframework.data.repository.query.Param("companyId") UUID companyId);
 
     @Query(value = "SELECT u.* FROM units u LIMIT 1", nativeQuery = true)

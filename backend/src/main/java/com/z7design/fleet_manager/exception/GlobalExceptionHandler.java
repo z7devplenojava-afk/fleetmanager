@@ -232,24 +232,34 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException ex,
             WebRequest request) {
-        log.warn("ViolaÃ§Ã£o de integridade de dados: {}", ex.getMessage());
+        Throwable root = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(ex);
+        String rootMsg = root != null && root.getMessage() != null ? root.getMessage() : "";
+        String combined = (ex.getMessage() != null ? ex.getMessage() : "") + " " + rootMsg;
+        log.warn("Violação de integridade de dados em {}: {}", request.getDescription(false), rootMsg.isEmpty() ? ex.getMessage() : rootMsg);
 
         String message = "Erro ao salvar dados. Verifique se os dados já existem no sistema.";
 
-        // Tentar extrair uma mensagem mais específica da exceção
-        if (ex.getMessage() != null) {
-            String lower = ex.getMessage().toLowerCase();
-            if (lower.contains("vehicles_plate_key") || lower.contains("(plate)=") || lower.contains("chave (plate)")) {
-                message = "Já existe um veículo cadastrado com esta placa";
-            } else if (lower.contains("users_username_key") || lower.contains("(username)=") || lower.contains("chave (username)")) {
-                message = "Nome de usuário já está em uso";
-            } else if (lower.contains("users_email_key") || lower.contains("uk_users_email") || (lower.contains("email") && lower.contains("users_"))) {
-                message = "Email já está em uso";
-            } else if (lower.contains("cpf") && (lower.contains("employees") || lower.contains("drivers"))) {
-                message = "CPF já cadastrado no sistema";
-            } else if (lower.contains("cnpj") && lower.contains("clients")) {
-                message = "CNPJ já cadastrado para este cliente";
-            }
+        String lower = combined.toLowerCase();
+        if (lower.contains("vehicles_plate_key") || lower.contains("(plate)=") || lower.contains("chave (plate)")) {
+            message = "Já existe um veículo cadastrado com esta placa";
+        } else if (lower.contains("users_username_key") || lower.contains("(username)=") || lower.contains("chave (username)")) {
+            message = "Nome de usuário já está em uso";
+        } else if (lower.contains("users_email_key") || lower.contains("uk_users_email") || (lower.contains("email") && lower.contains("users_"))) {
+            message = "Email já está em uso";
+        } else if (lower.contains("cpf") && (lower.contains("employees") || lower.contains("drivers"))) {
+            message = "CPF já cadastrado no sistema";
+        } else if (lower.contains("cnpj") && lower.contains("clients")) {
+            message = "CNPJ já cadastrado para este cliente";
+        } else if (lower.contains("invoice_number") || lower.contains("invoices_uuid_invoice_number_key") || lower.contains("invoices_invoice_number_key")) {
+            message = "Já existe uma fatura cadastrada com este número de nota fiscal";
+        } else if (lower.contains("uq_suppliers_company_cnpj") || lower.contains("suppliers_cnpj_key")) {
+            message = "Já existe um fornecedor cadastrado com este CNPJ";
+        } else if (lower.contains("units_name_key") || lower.contains("uq_units_company_name")) {
+            message = "Já existe uma unidade cadastrada com este nome";
+        } else if (lower.contains("not-null") || lower.contains("valor nulo na coluna")) {
+            message = "Campo obrigatório ausente ao salvar os dados: " + (rootMsg.isEmpty() ? "verifique os campos informados" : rootMsg);
+        } else if (lower.contains("value too long") || lower.contains("valor muito longo")) {
+            message = "Um dos campos excede o tamanho máximo permitido.";
         }
 
         ErrorResponse errorResponse = ErrorResponse.builder()

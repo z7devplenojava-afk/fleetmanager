@@ -70,7 +70,7 @@ public interface InvoiceRepository extends JpaRepository<Invoice, java.util.UUID
     List<Invoice> findByNotesContaining(String text);
     List<Invoice> findByNotesContainingOrDescriptionContaining(String notes, String description);
 
-    // Verificar se número de fatura existe no banco (query nativa sem filtro de tenant)
+    // Verificar se número de fatura existe no banco (query nativa com filtro de tenant)
     @Query(value = "SELECT COUNT(*) > 0 FROM invoices WHERE invoice_number = :invoiceNumber " +
             "AND (CAST(:companyId AS uuid) IS NULL OR company_id = CAST(:companyId AS uuid))", nativeQuery = true)
     boolean existsByInvoiceNumberNativeScoped(@Param("invoiceNumber") String invoiceNumber,
@@ -79,6 +79,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, java.util.UUID
     default boolean existsByInvoiceNumberNative(String invoiceNumber) {
         return existsByInvoiceNumberNativeScoped(invoiceNumber, TenantContext.get());
     }
+
+    // Verificar se número de fatura existe globalmente no banco (sem filtro de tenant, respeitando constraint UNIQUE global)
+    @Query(value = "SELECT EXISTS(SELECT 1 FROM invoices WHERE invoice_number = :invoiceNumber)", nativeQuery = true)
+    boolean existsByInvoiceNumberGlobalNative(@Param("invoiceNumber") String invoiceNumber);
 
     // Buscar por nÃºmero de despesa SIGLO
     Optional<Invoice> findByExpenseNumberAndInstallmentSeq(String expenseNumber, Integer installmentSeq);

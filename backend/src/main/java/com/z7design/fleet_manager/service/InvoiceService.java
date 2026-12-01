@@ -194,45 +194,34 @@ public class InvoiceService {
 
         // Garantir unidade válida: se não vier no DTO, usar a unidade existente da empresa ou criar unidade padrão
         if (invoice.getUnit() == null || invoice.getUnit().getId() == null) {
-            try {
-                UUID companyId = invoice.getCompanyId() != null
-                        ? invoice.getCompanyId()
-                        : com.z7design.fleet_manager.tenant.TenantContext.get();
+            UUID companyId = invoice.getCompanyId() != null
+                    ? invoice.getCompanyId()
+                    : com.z7design.fleet_manager.tenant.TenantContext.get();
 
-                // 1. Tentar buscar uma unidade existente (com filtro de empresa ou qualquer unidade existente)
-                Unit fallback = unitRepository.findFirstByCompanyIdNative(companyId)
-                        .or(() -> unitRepository.findFirstAnyNative())
-                        .orElse(null);
+            // 1. Tentar buscar uma unidade existente (com filtro de empresa ou qualquer unidade existente)
+            Unit fallback = unitRepository.findFirstByCompanyIdNative(companyId)
+                    .or(() -> unitRepository.findFirstAnyNative())
+                    .orElse(null);
 
-                // 2. Se nenhuma unidade existir no banco todo, cria uma com nome garantidamente único
-                if (fallback == null) {
-                    String defaultName = "Matriz Principal";
-                    String suffix = companyId != null
-                            ? companyId.toString().substring(0, 6).toUpperCase()
-                            : UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+            // 2. Se nenhuma unidade existir no banco todo, cria uma com nome garantidamente único (evita colisão units_name_key)
+            if (fallback == null) {
+                String defaultName = "Matriz Principal";
+                String suffix = companyId != null
+                        ? companyId.toString().substring(0, 6).toUpperCase()
+                        : UUID.randomUUID().toString().substring(0, 6).toUpperCase();
 
-                    if (unitRepository.existsByNameNative(defaultName)) {
-                        defaultName = "Matriz Principal - " + suffix + "-" + (System.currentTimeMillis() % 10000);
-                    }
-                    Unit defaultUnit = new Unit();
-                    defaultUnit.setName(defaultName);
-                    defaultUnit.setAddress("Endereço Principal");
-                    defaultUnit.setCompanyId(companyId);
-                    defaultUnit.setActive(true);
-                    fallback = unitRepository.save(defaultUnit);
-                    log.info("Unidade padrão criada automaticamente para fatura (companyId={}): {}", companyId, fallback.getId());
+                while (unitRepository.existsByNameNative(defaultName)) {
+                    defaultName = "Matriz Principal - " + suffix + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
                 }
-                invoice.setUnit(fallback);
-            } catch (Exception e) {
-                log.warn("Erro ao associar unidade padrão para fatura: {}", e.getMessage());
-                // Fallback de contingência caso o save da unidade colida com constraint
-                Unit fallbackAny = unitRepository.findFirstAnyNative().orElse(null);
-                if (fallbackAny != null) {
-                    invoice.setUnit(fallbackAny);
-                } else {
-                    throw new IllegalArgumentException("Unidade é obrigatória para faturas: " + e.getMessage(), e);
-                }
+                Unit defaultUnit = new Unit();
+                defaultUnit.setName(defaultName);
+                defaultUnit.setAddress("Endereço Principal");
+                defaultUnit.setCompanyId(companyId);
+                defaultUnit.setActive(true);
+                fallback = unitRepository.save(defaultUnit);
+                log.info("Unidade padrão criada automaticamente para fatura (companyId={}): {}", companyId, fallback.getId());
             }
+            invoice.setUnit(fallback);
         }
         return invoiceRepository.save(invoice);
     }

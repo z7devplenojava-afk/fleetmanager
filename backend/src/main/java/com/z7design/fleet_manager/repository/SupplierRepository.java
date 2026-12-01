@@ -33,10 +33,14 @@ public interface SupplierRepository extends JpaRepository<Supplier, UUID> {
     Optional<Supplier> findFirstByCompanyIdAndCnpj(UUID companyId, String cnpj);
 
     // Buscar por CNPJ limpo via query nativa (ignora formatações, respeitando a empresa)
-    @Query(value = "SELECT * FROM suppliers WHERE REPLACE(REPLACE(REPLACE(REPLACE(cnpj, '.', ''), '/', ''), '-', ''), ' ', '') = :cleanCnpj " +
+    @Query(value = "SELECT * FROM suppliers WHERE REPLACE(REPLACE(REPLACE(REPLACE(TRIM(cnpj), '.', ''), '/', ''), '-', ''), ' ', '') = :cleanCnpj " +
             "AND (CAST(:companyId AS uuid) IS NULL OR company_id = CAST(:companyId AS uuid)) LIMIT 1", nativeQuery = true)
     Optional<Supplier> findByCleanCnpjNativeScoped(@Param("cleanCnpj") String cleanCnpj,
             @Param("companyId") UUID companyId);
+
+    // Buscar por CNPJ limpo globalmente (evita violar constraint legada de CNPJ único global)
+    @Query(value = "SELECT * FROM suppliers WHERE REPLACE(REPLACE(REPLACE(REPLACE(TRIM(cnpj), '.', ''), '/', ''), '-', ''), ' ', '') = :cleanCnpj LIMIT 1", nativeQuery = true)
+    Optional<Supplier> findByCleanCnpjGlobalNative(@Param("cleanCnpj") String cleanCnpj);
 
     default Optional<Supplier> findByCleanCnpjNative(String cleanCnpj) {
         return findByCleanCnpjNativeScoped(cleanCnpj, TenantContext.get());

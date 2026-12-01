@@ -1,5 +1,7 @@
 package com.z7design.fleet_manager.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -14,12 +16,14 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class FuelNfeImportRequestDTO {
 
     private String invoiceNumber;
     private String series;
     private String accessKey;
     private LocalDate issueDate;
+    @JsonAlias("entryDate")
     private LocalDate deliveryDate;
 
     // Fornecedor
@@ -29,10 +33,12 @@ public class FuelNfeImportRequestDTO {
 
     // Totais e valores fiscais
     private BigDecimal totalInvoiceAmount;
+    @JsonAlias("unitPrice")
     private BigDecimal pricePerLiter;
     private BigDecimal totalLiters;
 
     // Fatura e Boleto / DDA
+    @JsonAlias("bankSlipLine")
     private String barcode;
     private LocalDate dueDate;
     private String notes;
@@ -51,9 +57,11 @@ public class FuelNfeImportRequestDTO {
     @NoArgsConstructor
     @AllArgsConstructor
     @Builder
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class TankAllocationDTO {
         private UUID fuelTankId;
         private BigDecimal liters;
+        @JsonAlias("unitPrice")
         private BigDecimal pricePerLiter;
         private BigDecimal totalPrice;
     }
