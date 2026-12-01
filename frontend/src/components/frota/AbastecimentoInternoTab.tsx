@@ -101,24 +101,49 @@ export const AbastecimentoInternoTab: React.FC<AbastecimentoInternoTabProps> = (
         return false;
       }
 
-      // 2. Critérios estritos para ser classificado como Abastecimento Interno:
+      // 2. Critérios para ser classificado como Abastecimento Interno:
       const anyR = r as any;
       if (anyR.isInternal === true || anyR.type === 'INTERNAL' || anyR.pumpId || anyR.tankId || anyR.garageId) {
         return true;
       }
 
+      const notesLower = (r.notes || '').toLowerCase();
       const st = (r.station || '').toLowerCase();
-      if (st.includes('garagem') || st.includes('interno') || st.includes('base') || st.includes('matriz') || st.includes('bomba própria') || st.includes('bomba propria')) {
+
+      // Se possui marcadores explícitos de abastecimento interno (garagem / bomba / tanque) nas notas ou no posto
+      const hasInternalNotes =
+        notesLower.includes('bomba/tanque:') ||
+        notesLower.includes('garagem:') ||
+        notesLower.includes('abastecimento interno') ||
+        notesLower.includes('tanque interno');
+
+      if (hasInternalNotes) {
         return true;
       }
 
-      // Se possui fornecedor externo (ex: REDE RETA LTDA, Posto X, etc.), é abastecimento externo, NÃO interno
-      if (r.supplierId || anyR.supplierName || (r.station && !st.includes('garagem') && !st.includes('bomba'))) {
+      if (
+        st.includes('garagem') ||
+        st.includes('interno') ||
+        st.includes('base') ||
+        st.includes('matriz') ||
+        st.includes('bomba')
+      ) {
+        return true;
+      }
+
+      // Se possui fornecedor externo ou marcadores de NF/posto externo, NÃO é interno
+      if (
+        r.supplierId ||
+        anyR.supplierName ||
+        notesLower.includes('externo') ||
+        notesLower.includes('nf:') ||
+        notesLower.includes('cnpj:') ||
+        Boolean(r.station)
+      ) {
         return false;
       }
 
-      const isExtNotes = (r.notes || '').toLowerCase().includes('externo');
-      return !isExtNotes;
+      return true;
     });
   }, [fuelRecords, vehicles]);
 

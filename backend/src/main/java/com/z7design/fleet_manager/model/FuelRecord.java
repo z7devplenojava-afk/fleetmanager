@@ -105,5 +105,13 @@ public class FuelRecord implements TenantAware {
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
+        if (this.companyId == null) {
+            UUID currentTenant = com.z7design.fleet_manager.tenant.TenantContext.get();
+            if (currentTenant != null) {
+                this.companyId = currentTenant;
+            } else if (this.vehicle != null && this.vehicle.getCompanyId() != null) {
+                this.companyId = this.vehicle.getCompanyId();
+            }
+        }
     }
 }

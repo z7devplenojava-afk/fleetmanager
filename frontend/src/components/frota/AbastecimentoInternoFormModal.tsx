@@ -404,7 +404,9 @@ const AbastecimentoInternoFormModal: React.FC<AbastecimentoInternoFormModalProps
             quantity: formData.arlaLiters,
             cost: formData.arlaCost || 0,
             mileage: formData.mileage,
-            station: formData.garageName || 'Abastecimento Interno',
+            station: formData.garageName
+        ? (formData.garageName.toLowerCase().includes('garagem') ? formData.garageName : `Garagem ${formData.garageName}`)
+        : 'Abastecimento Interno',
             notes: `Conjugado Diesel (${formData.liters}L) | Resp: ${formData.responsibleName || 'N/I'}`,
           });
         } catch (arlaErr) {
@@ -483,7 +485,9 @@ const AbastecimentoInternoFormModal: React.FC<AbastecimentoInternoFormModalProps
       pricePerLiter: formData.dieselPricePerLiter || null,
       mileage: formData.mileage,
       initialMileage: formData.initialMileage || null,
-      station: formData.garageName || 'Abastecimento Interno',
+      station: formData.garageName
+        ? (formData.garageName.toLowerCase().includes('garagem') ? formData.garageName : `Garagem ${formData.garageName}`)
+        : 'Abastecimento Interno',
       driverId: formData.responsibleId || null,
       notes: [
         `Código: ${formData.fuelCode || 'N/I'}`,

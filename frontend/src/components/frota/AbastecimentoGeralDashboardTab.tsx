@@ -76,15 +76,21 @@ export const AbastecimentoGeralDashboardTab: React.FC<AbastecimentoGeralDashboar
 
     fuelRecords.forEach((r) => {
       const anyR = r as any;
+      const st = (r.station || '').toLowerCase();
+      const notesLower = (r.notes || '').toLowerCase();
       const isInt =
         anyR.isInternal === true ||
         anyR.type === 'INTERNAL' ||
-        anyR.pumpId ||
-        anyR.tankId ||
-        anyR.garageId ||
-        (r.station || '').toLowerCase().includes('garagem') ||
-        (r.station || '').toLowerCase().includes('interno') ||
-        (r.station || '').toLowerCase().includes('base');
+        Boolean(anyR.pumpId || anyR.tankId || anyR.garageId) ||
+        notesLower.includes('bomba/tanque:') ||
+        notesLower.includes('garagem:') ||
+        notesLower.includes('abastecimento interno') ||
+        notesLower.includes('tanque interno') ||
+        st.includes('garagem') ||
+        st.includes('interno') ||
+        st.includes('base') ||
+        st.includes('matriz') ||
+        st.includes('bomba');
 
       if (isInt) {
         internal.push(r);

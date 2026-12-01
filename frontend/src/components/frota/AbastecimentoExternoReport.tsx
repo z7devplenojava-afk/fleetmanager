@@ -150,22 +150,37 @@ const AbastecimentoExternoReport: React.FC<AbastecimentoExternoReportProps> = ({
   const [selectedReportType, setSelectedReportType] = useState<ReportPdfType>('executive');
   const [generatingPdf, setGeneratingPdf] = useState(false);
 
-  // Filtragem de registros externos (manuais e notas importadas em lote)
+  // Filtragem de registros externos (manuais e notas importadas em lote), excluindo abastecimentos internos
   const externalRecords = useMemo(() => {
     return fuelRecords.filter(r => {
-      const hasClient = !!(r.clientName || r.contractNumber || r.obraName);
+      const anyR = r as any;
       const notesLower = (r.notes || '').toLowerCase();
+      const stationLower = (r.station || '').toLowerCase();
+
+      const isInternal =
+        anyR.isInternal === true ||
+        anyR.type === 'INTERNAL' ||
+        Boolean(anyR.pumpId || anyR.tankId || anyR.garageId) ||
+        notesLower.includes('bomba/tanque:') ||
+        notesLower.includes('garagem:') ||
+        notesLower.includes('abastecimento interno') ||
+        notesLower.includes('tanque interno') ||
+        stationLower.includes('garagem') ||
+        stationLower.includes('interno') ||
+        stationLower.includes('bomba');
+
+      if (isInternal && !r.supplierId && !notesLower.includes('nf:') && !notesLower.includes('externo')) {
+        return false;
+      }
+
+      const hasClient = !!(r.clientName || r.contractNumber || r.obraName);
       const hasNotes =
         notesLower.includes('externo') ||
         notesLower.includes('posto') ||
         notesLower.includes('nf:') ||
         notesLower.includes('lote');
-      const hasStation = !!(
-        r.station &&
-        !notesLower.includes('abastecimento interno') &&
-        !notesLower.includes('tanque interno')
-      );
-      return hasClient || hasNotes || Boolean((r as any).isExternal) || hasStation;
+      const hasStation = Boolean(r.station);
+      return hasClient || hasNotes || Boolean(anyR.isExternal) || hasStation || Boolean(r.supplierId);
     });
   }, [fuelRecords]);
 

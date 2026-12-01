@@ -410,6 +410,11 @@ public class FuelRecordController {
                 log.info("Recibo salvo em: {}", receiptPath);
             }
 
+            UUID resolvedCompanyId = userCompanyResolver.resolveCurrentCompanyId();
+            if (resolvedCompanyId == null) {
+                resolvedCompanyId = vehicle.getCompanyId();
+            }
+            fuelRecord.setCompanyId(resolvedCompanyId);
             fuelRecord.setVehicle(vehicle);
             fuelRecord.setDate(createFuelRecordDTO.getDate());
             fuelRecord.setFuelType(createFuelRecordDTO.getFuelType());
@@ -500,6 +505,11 @@ public class FuelRecordController {
 
             log.info("Veículo encontrado: {}", vehicle.getId());
 
+            UUID resolvedCompanyId = userCompanyResolver.resolveCurrentCompanyId();
+            if (resolvedCompanyId == null) {
+                resolvedCompanyId = vehicle.getCompanyId();
+            }
+            fuelRecord.setCompanyId(resolvedCompanyId);
             fuelRecord.setVehicle(vehicle);
             fuelRecord.setDate(updateFuelRecordDTO.getDate());
             fuelRecord.setFuelType(updateFuelRecordDTO.getFuelType());
