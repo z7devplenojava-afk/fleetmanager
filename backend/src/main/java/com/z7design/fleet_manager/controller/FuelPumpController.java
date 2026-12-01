@@ -205,6 +205,14 @@ public class FuelPumpController {
         return ResponseEntity.ok(fuelPumpService.getTankAlertLogs(companyId, tankId));
     }
 
+    @GetMapping("/tanks/{tankId}/alerts")
+    public ResponseEntity<List<FuelTankAlertLog>> getTankAlertsByPath(
+            @PathVariable("tankId") UUID tankId,
+            Authentication authentication) {
+        UUID companyId = getCompanyId(authentication);
+        return ResponseEntity.ok(fuelPumpService.getTankAlertLogs(companyId, tankId));
+    }
+
     private FuelDeliveryDTO convertToDTO(FuelDelivery delivery) {
         FuelDeliveryDTO dto = new FuelDeliveryDTO();
         dto.setId(delivery.getId());

@@ -370,24 +370,41 @@ const AbastecimentoInternoFormModal: React.FC<AbastecimentoInternoFormModalProps
     }
   }, [formData.mileage, lastFuelRecord]);
 
-  // --- Filtered pump/tank options ---
-  const pumpOptions: SearchableOption[] = useMemo(() =>
-    pumps.map(p => ({
+  // --- Filtered garage/pump/tank options ---
+  const garageOptions: SearchableOption[] = useMemo(() =>
+    garages.map(g => ({
+      value: g.id,
+      label: g.name,
+      subtitle: g.address || '',
+      keywords: [g.name, g.address || ''].filter(Boolean),
+    })),
+  [garages]);
+
+  const pumpOptions: SearchableOption[] = useMemo(() => {
+    const filtered = formData.garageId
+      ? pumps.filter(p => !p.garageId || p.garageId === formData.garageId)
+      : pumps;
+    const list = filtered.length > 0 ? filtered : pumps;
+    return list.map(p => ({
       value: p.id,
       label: p.name,
       subtitle: p.fuelTankName || '',
       keywords: [p.name, p.fuelTankName || ''].filter(Boolean),
-    })),
-  [pumps]);
+    }));
+  }, [pumps, formData.garageId]);
 
-  const tankOptions: SearchableOption[] = useMemo(() =>
-    tanks.map(t => ({
+  const tankOptions: SearchableOption[] = useMemo(() => {
+    const filtered = formData.garageId
+      ? tanks.filter(t => !t.garageId || t.garageId === formData.garageId)
+      : tanks;
+    const list = filtered.length > 0 ? filtered : tanks;
+    return list.map(t => ({
       value: t.id,
       label: t.name,
       subtitle: `${FUEL_TYPE_LABELS[t.fuelType] || t.fuelType} • ${t.currentLevel?.toFixed(0)}L disponíveis`,
       keywords: [t.name, t.fuelType, FUEL_TYPE_LABELS[t.fuelType] || ''].filter(Boolean),
-    })),
-  [tanks]);
+    }));
+  }, [tanks, formData.garageId]);
 
   const setField = <K extends keyof InternalFuelFormData>(field: K, value: InternalFuelFormData[K]) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -659,29 +676,29 @@ const AbastecimentoInternoFormModal: React.FC<AbastecimentoInternoFormModalProps
                   <Building2 className="h-4 w-4 text-blue-400" />
                   Garagem *
                 </Label>
-                <Select
+                <SearchableSelect
                   value={formData.garageId}
-                  onValueChange={(val) => {
+                  fallbackLabel={formData.garageName}
+                  onChange={(val, opt) => {
                     const garage = garages.find(g => g.id === val);
                     setField('garageId', val);
-                    setField('garageName', garage?.name || '');
+                    setField('garageName', garage?.name || opt?.label || '');
+                    // Auto-seleciona bomba/tanque da garagem se existir apenas uma
+                    const garagePumps = pumps.filter(p => p.garageId === val);
+                    if (garagePumps.length === 1) {
+                      setField('pumpId', garagePumps[0].id);
+                      setField('pumpName', garagePumps[0].name);
+                      if (garagePumps[0].fuelTankId) {
+                        setField('tankId', garagePumps[0].fuelTankId);
+                        setField('tankName', garagePumps[0].fuelTankName || '');
+                      }
+                    }
                   }}
-                >
-                  <SelectTrigger className="bg-gray-900/80 border-gray-700 text-white h-11">
-                    <SelectValue placeholder="Selecione a garagem..." />
-                  </SelectTrigger>
-                  <SelectContent className="bg-gray-900 border-gray-700">
-                    {garages.map(g => (
-                      <SelectItem key={g.id} value={g.id}>
-                        <span className="flex items-center gap-2">
-                          <Building2 className="h-3.5 w-3.5 text-blue-400" />
-                          {g.name}
-                          {g.address && <span className="text-gray-500 text-xs">• {g.address}</span>}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  options={garageOptions}
+                  placeholder="Selecione a garagem..."
+                  searchPlaceholder="Buscar garagem..."
+                  emptyText="Nenhuma garagem encontrada."
+                />
               </div>
 
               {/* Bomba / Tanque */}
@@ -815,10 +832,14 @@ const AbastecimentoInternoFormModal: React.FC<AbastecimentoInternoFormModalProps
                 {formData.responsibleMode === 'EMPLOYEE' ? (
                   <EmployeeCombobox
                     value={formData.responsibleId}
+                    fallbackLabel={formData.responsibleName}
                     onChange={(val) => {
                       setField('responsibleId', val);
                     }}
-                    placeholder="Selecione o motorista ou funcionário..."
+                    onSelectEmployee={(emp) => {
+                      setField('responsibleName', emp?.name || '');
+                    }}
+                    placeholder="Selecione o responsável / motorista..."
                     searchPlaceholder="Buscar funcionário ou motorista..."
                     emptyPlaceholder="Nenhum funcionário encontrado."
                   />

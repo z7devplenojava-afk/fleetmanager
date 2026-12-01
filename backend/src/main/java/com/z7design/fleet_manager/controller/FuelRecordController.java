@@ -372,35 +372,7 @@ public class FuelRecordController {
                 }
             }
 
-            Driver driver = null;
-            if (createFuelRecordDTO.getDriverId() != null) {
-                UUID driverId = createFuelRecordDTO.getDriverId();
-                driver = driverRepository.findById(driverId).orElse(null);
-                if (driver == null) {
-                    // O formulário de abastecimento usa o ID do FUNCIONÁRIO (quem abasteceu).
-                    // Se não houver motorista com esse ID, cria um a partir do funcionário.
-                    Employee emp = employeeRepository.findById(driverId).orElse(null);
-                    if (emp == null) {
-                        throw new ResourceNotFoundException("Motorista não encontrado com ID: " + driverId);
-                    }
-                    String cleanCpf = emp.getDocument() != null ? emp.getDocument().replaceAll("\\D", "") : null;
-                    if (cleanCpf != null && !cleanCpf.isBlank()) {
-                        driver = driverRepository.findByCleanCpfGlobal(cleanCpf).orElse(null);
-                    }
-                    if (driver == null) {
-                        driver = Driver.builder()
-                                .name(emp.getName())
-                                .cpf(cleanCpf)
-                                .licenseNumber(emp.getCnhNumber())
-                                .status("ATIVO")
-                                .companyId(emp.getCompanyId())
-                                .build();
-                        driver = driverRepository.save(driver);
-                        log.info("Motorista criado a partir do funcionário {}: {}", emp.getId(), driver.getId());
-                    }
-                }
-                log.info("Motorista encontrado: {}", driver.getId());
-            }
+            Driver driver = resolveOrCreateDriver(createFuelRecordDTO.getDriverId());
 
             FuelRecord fuelRecord = new FuelRecord();
             if (receipt != null && !receipt.isEmpty()) {
@@ -520,13 +492,7 @@ public class FuelRecordController {
             fuelRecord.setFinalMileage(updateFuelRecordDTO.getFinalMileage());
             fuelRecord.setStation(updateFuelRecordDTO.getStation());
 
-            Driver updateDriver = null;
-            if (updateFuelRecordDTO.getDriverId() != null) {
-                updateDriver = driverRepository.findById(updateFuelRecordDTO.getDriverId())
-                        .orElseThrow(() -> new ResourceNotFoundException(
-                                "Motorista não encontrado com ID: " + updateFuelRecordDTO.getDriverId()));
-                log.info("Motorista encontrado: {}", updateDriver.getId());
-            }
+            Driver updateDriver = resolveOrCreateDriver(updateFuelRecordDTO.getDriverId());
             fuelRecord.setDriver(updateDriver);
             fuelRecord.setNotes(updateFuelRecordDTO.getNotes());
             fuelRecord.setCostCenter(updateFuelRecordDTO.getCostCenter());
@@ -818,6 +784,41 @@ public class FuelRecordController {
             log.error("Erro ao gerar relatÃ³rio: {}", e.getMessage(), e);
             throw e;
         }
+    }
+
+    /**
+     * Resolve um Driver a partir do ID informado (pode ser um Driver.id ou um Employee.id selecionado no formulário).
+     * Se for um Employee.id sem registro correspondente em drivers, localiza por CPF ou cria automaticamente.
+     */
+    private Driver resolveOrCreateDriver(UUID driverOrEmployeeId) {
+        if (driverOrEmployeeId == null) {
+            return null;
+        }
+        Driver driver = driverRepository.findById(driverOrEmployeeId).orElse(null);
+        if (driver != null) {
+            return driver;
+        }
+        Employee emp = employeeRepository.findById(driverOrEmployeeId).orElse(null);
+        if (emp == null) {
+            log.warn("Responsável/Motorista {} não encontrado nem em drivers nem em employees; mantendo sem vínculo de motorista.", driverOrEmployeeId);
+            return null;
+        }
+        String cleanCpf = emp.getDocument() != null ? emp.getDocument().replaceAll("\\D", "") : null;
+        if (cleanCpf != null && !cleanCpf.isBlank()) {
+            driver = driverRepository.findByCleanCpfGlobal(cleanCpf).orElse(null);
+        }
+        if (driver == null) {
+            driver = Driver.builder()
+                    .name(emp.getName())
+                    .cpf(cleanCpf)
+                    .licenseNumber(emp.getCnhNumber())
+                    .status("ATIVO")
+                    .companyId(emp.getCompanyId())
+                    .build();
+            driver = driverRepository.save(driver);
+            log.info("Motorista criado a partir do funcionário {}: {}", emp.getId(), driver.getId());
+        }
+        return driver;
     }
 
 }

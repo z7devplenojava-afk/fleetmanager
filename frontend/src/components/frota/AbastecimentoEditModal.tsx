@@ -103,31 +103,59 @@ const AbastecimentoEditModal: React.FC<AbastecimentoEditModalProps> = ({
 
       // Parse notes for garage/pump info
       const notesStr = abastecimento.notes || '';
-      const garageMatch = notesStr.match(/Garagem: ([^|]+)/);
-      const pumpMatch = notesStr.match(/Bomba\/Tanque: ([^|]+)/);
-      const codeMatch = notesStr.match(/Código: ([^|]+)/);
+      const garageMatch = notesStr.match(/Garagem:\s*([^|]+)/i);
+      const pumpMatch = notesStr.match(/Bomba\/Tanque:\s*([^|]+)/i);
+      const codeMatch = notesStr.match(/Código:\s*([^|]+)/i);
+      const respMatch = notesStr.match(/Responsável:\s*([^|]+)/i);
+
+      const cleanGarageName =
+        (garageMatch?.[1]?.trim() && garageMatch[1].trim() !== 'N/I' ? garageMatch[1].trim() : '') ||
+        (abastecimento.station || '').replace(/^Garagem\s+/i, '').trim();
+
+      const cleanPumpName =
+        pumpMatch?.[1]?.trim() && pumpMatch[1].trim() !== 'N/I' ? pumpMatch[1].trim() : '';
+
+      const cleanCode =
+        codeMatch?.[1]?.trim() && codeMatch[1].trim() !== 'N/I' ? codeMatch[1].trim() : '';
+
+      const cleanRespName =
+        abastecimento.driver?.name ||
+        (respMatch?.[1]?.trim() && respMatch[1].trim() !== 'N/I' ? respMatch[1].trim() : '');
+
+      // Remover metadados estruturados do campo livre de observações para evitar duplicação ao salvar
+      const freeNotes = notesStr
+        .split('|')
+        .map(part => part.trim())
+        .filter(part =>
+          part &&
+          !/^Código:/i.test(part) &&
+          !/^Garagem:/i.test(part) &&
+          !/^Bomba\/Tanque:/i.test(part) &&
+          !/^Responsável:/i.test(part)
+        )
+        .join(' | ');
 
       setSelectedVehicleObj(null);
       setFormData({
         garageId: '',
-        garageName: garageMatch?.[1]?.trim() || '',
+        garageName: cleanGarageName,
         pumpId: '',
-        pumpName: pumpMatch?.[1]?.trim() || '',
+        pumpName: cleanPumpName,
         tankId: '',
         tankName: '',
-        fuelCode: codeMatch?.[1]?.trim() || '',
+        fuelCode: cleanCode,
         date: dataFormatada,
         responsibleId: abastecimento.driver?.id || '',
-        responsibleName: abastecimento.driver?.name || '',
+        responsibleName: cleanRespName,
         vehicleId: abastecimento.vehicleId || '',
-        vehiclePlate: abastecimento.vehicle?.plate || '',
+        vehiclePlate: abastecimento.vehicle?.plate || (abastecimento as any).vehiclePlate || '',
         clientName: abastecimento.clientName || '',
         obraName: abastecimento.obraName || '',
         fuelType: abastecimento.fuelType || 'DIESEL',
         initialMileage: abastecimento.initialMileage || 0,
         mileage: abastecimento.mileage || 0,
         liters: abastecimento.quantity || 0,
-        notes: notesStr,
+        notes: freeNotes,
       });
     }
   }, [abastecimento, isOpen]);
@@ -316,24 +344,73 @@ const AbastecimentoEditModal: React.FC<AbastecimentoEditModalProps> = ({
     }).catch(() => {});
   }, [formData.responsibleId]);
 
+  // Auto-selecionar garagem, bomba e tanque correspondentes quando os dados carregarem
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!formData.garageId && garages.length > 0 && formData.garageName) {
+      const normTarget = formData.garageName.toLowerCase().replace(/^garagem\s+/i, '').trim();
+      const matched = garages.find(g => {
+        const gName = (g.name || '').toLowerCase().replace(/^garagem\s+/i, '').trim();
+        return gName === normTarget || gName.includes(normTarget) || normTarget.includes(gName);
+      });
+      if (matched) {
+        setFormData(prev => ({ ...prev, garageId: matched.id, garageName: matched.name }));
+      }
+    }
+  }, [isOpen, garages, formData.garageId, formData.garageName]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!formData.pumpId && pumps.length > 0 && formData.pumpName) {
+      const normTarget = formData.pumpName.toLowerCase().trim();
+      const matched = pumps.find(p => (p.name || '').toLowerCase().trim() === normTarget || (p.name || '').toLowerCase().includes(normTarget));
+      if (matched) {
+        setFormData(prev => ({
+          ...prev,
+          pumpId: matched.id,
+          pumpName: matched.name,
+          tankId: prev.tankId || matched.fuelTankId || '',
+          tankName: prev.tankName || matched.fuelTankName || '',
+        }));
+      }
+    }
+  }, [isOpen, pumps, formData.pumpId, formData.pumpName]);
+
   // --- Options ---
-  const pumpOptions: SearchableOption[] = useMemo(() =>
-    pumps.map(p => ({
+  const garageOptions: SearchableOption[] = useMemo(() =>
+    garages.map(g => ({
+      value: g.id,
+      label: g.name,
+      subtitle: g.address || '',
+      keywords: [g.name, g.address || ''].filter(Boolean),
+    })),
+  [garages]);
+
+  const pumpOptions: SearchableOption[] = useMemo(() => {
+    const filtered = formData.garageId
+      ? pumps.filter(p => !p.garageId || p.garageId === formData.garageId)
+      : pumps;
+    const list = filtered.length > 0 ? filtered : pumps;
+    return list.map(p => ({
       value: p.id,
       label: p.name,
       subtitle: p.fuelTankName || '',
       keywords: [p.name, p.fuelTankName || ''].filter(Boolean),
-    })),
-  [pumps]);
+    }));
+  }, [pumps, formData.garageId]);
 
-  const tankOptions: SearchableOption[] = useMemo(() =>
-    tanks.map(t => ({
+  const tankOptions: SearchableOption[] = useMemo(() => {
+    const filtered = formData.garageId
+      ? tanks.filter(t => !t.garageId || t.garageId === formData.garageId)
+      : tanks;
+    const list = filtered.length > 0 ? filtered : tanks;
+    return list.map(t => ({
       value: t.id,
       label: t.name,
       subtitle: `${FUEL_TYPE_LABELS[t.fuelType] || t.fuelType} • ${t.currentLevel?.toFixed(0)}L disponíveis`,
       keywords: [t.name, t.fuelType, FUEL_TYPE_LABELS[t.fuelType] || ''].filter(Boolean),
-    })),
-  [tanks]);
+    }));
+  }, [tanks, formData.garageId]);
 
   const clientOptions = useMemo(() => {
     const set = new Set<string>();
@@ -401,6 +478,10 @@ const AbastecimentoEditModal: React.FC<AbastecimentoEditModalProps> = ({
       return;
     }
 
+    const stationLabel = formData.garageName
+      ? (formData.garageName.toLowerCase().includes('garagem') ? formData.garageName : `Garagem ${formData.garageName}`)
+      : 'Abastecimento Interno';
+
     const payload = {
       vehicleId: formData.vehicleId,
       date: formData.date,
@@ -409,12 +490,13 @@ const AbastecimentoEditModal: React.FC<AbastecimentoEditModalProps> = ({
       cost: abastecimento?.cost ? Number(abastecimento.cost) : 0,
       mileage: formData.mileage,
       initialMileage: formData.initialMileage || null,
-      station: formData.garageName || 'Abastecimento Interno',
+      station: stationLabel,
       driverId: formData.responsibleId || null,
       notes: [
         `Código: ${formData.fuelCode || 'N/I'}`,
         `Garagem: ${formData.garageName || 'N/I'}`,
         `Bomba/Tanque: ${formData.pumpName || formData.tankName || 'N/I'}`,
+        formData.responsibleName ? `Responsável: ${formData.responsibleName}` : null,
         formData.notes,
       ].filter(Boolean).join(' | '),
       costCenter: null,
@@ -505,43 +587,35 @@ const AbastecimentoEditModal: React.FC<AbastecimentoEditModalProps> = ({
     <div className="space-y-5 pb-2 min-w-0 max-w-full overflow-x-hidden">
 
       {/* ══ Seção 1: Localização ════════════════════════════════ */}
-      <div className="rounded-xl border border-gray-700/50 overflow-hidden">
-        <SectionHeader
-          icon={Building2}
-          iconColor="text-blue-400"
-          bgColor="bg-blue-500/15"
-          borderColor="border-blue-500/25"
-          title="Localização"
-          subtitle="Garagem, bomba e tanque utilizados"
-        />
+      <div className="rounded-xl border border-gray-700/50 overflow-visible">
+        <div className="rounded-t-xl overflow-hidden">
+          <SectionHeader
+            icon={Building2}
+            iconColor="text-blue-400"
+            bgColor="bg-blue-500/15"
+            borderColor="border-blue-500/25"
+            title="Localização"
+            subtitle="Garagem, bomba e tanque utilizados"
+          />
+        </div>
         <div className="p-4 space-y-4">
 
           {/* Garagem */}
           <div className="space-y-1.5">
             <FieldLabel icon={Building2} iconColor="text-blue-400" required>Garagem</FieldLabel>
-            <Select
+            <SearchableSelect
               value={formData.garageId}
-              onValueChange={(val) => {
+              fallbackLabel={formData.garageName}
+              onChange={(val, opt) => {
                 const garage = garages.find(g => g.id === val);
                 setField('garageId', val);
-                setField('garageName', garage?.name || '');
+                setField('garageName', garage?.name || opt?.label || '');
               }}
-            >
-              <SelectTrigger className="bg-gray-900/80 border-gray-700/60 text-white h-10 hover:border-gray-500 transition-colors">
-                <SelectValue placeholder="Selecione a garagem..." />
-              </SelectTrigger>
-              <SelectContent className="bg-gray-900 border-gray-700">
-                {garages.map(g => (
-                  <SelectItem key={g.id} value={g.id}>
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Building2 className="h-3.5 w-3.5 text-blue-400 flex-none" />
-                      <span className="truncate">{g.name}</span>
-                      {g.address && <span className="text-gray-500 text-xs truncate">• {g.address}</span>}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={garageOptions}
+              placeholder="Selecione a garagem..."
+              searchPlaceholder="Buscar garagem..."
+              emptyText="Nenhuma garagem encontrada."
+            />
           </div>
 
           {/* Bomba / Tanque */}
@@ -550,6 +624,7 @@ const AbastecimentoEditModal: React.FC<AbastecimentoEditModalProps> = ({
               <FieldLabel icon={Droplets} iconColor="text-cyan-400">Bomba / Dispensador</FieldLabel>
               <SearchableSelect
                 value={formData.pumpId}
+                fallbackLabel={formData.pumpName}
                 onChange={(val, opt) => {
                   setField('pumpId', val);
                   if (opt) {
@@ -571,6 +646,7 @@ const AbastecimentoEditModal: React.FC<AbastecimentoEditModalProps> = ({
               <FieldLabel icon={Fuel} iconColor="text-amber-400">Tanque</FieldLabel>
               <SearchableSelect
                 value={formData.tankId}
+                fallbackLabel={formData.tankName}
                 onChange={(val, opt) => {
                   setField('tankId', val);
                   const tank = tanks.find(t => t.id === val);
@@ -641,9 +717,11 @@ const AbastecimentoEditModal: React.FC<AbastecimentoEditModalProps> = ({
             <FieldLabel icon={User} iconColor="text-green-400" required>Quem Abasteceu</FieldLabel>
             <EmployeeCombobox
               value={formData.responsibleId}
+              fallbackLabel={formData.responsibleName}
               onChange={(val) => setField('responsibleId', val)}
+              onSelectEmployee={(emp) => setField('responsibleName', emp?.name || '')}
               placeholder="Selecione o responsável..."
-              searchPlaceholder="Buscar funcionário..."
+              searchPlaceholder="Buscar funcionário ou motorista..."
               emptyPlaceholder="Nenhum funcionário encontrado."
             />
           </div>

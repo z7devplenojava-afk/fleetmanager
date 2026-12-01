@@ -32,32 +32,39 @@ import java.util.UUID;
 public class GarageController {
 
     private final GarageService service;
+    private final com.z7design.fleet_manager.service.UserCompanyResolver userCompanyResolver;
+
+    private UUID resolveCompanyId(User user) {
+        UUID companyId = userCompanyResolver.resolveCurrentCompanyId();
+        if (companyId == null && user != null) {
+            companyId = userCompanyResolver.resolveCompanyId(user);
+        }
+        return companyId;
+    }
 
     @GetMapping
     public ResponseEntity<List<GarageDTO>> list(@AuthenticationPrincipal User user) {
-        UUID companyId = user != null ? user.getCompanyId() : null;
-        return ResponseEntity.ok(service.list(companyId));
+        return ResponseEntity.ok(service.list(resolveCompanyId(user)));
     }
 
     /** Dashboard de ocupação com alertas de lotação (>= 90% atenção, 100% lotada). */
     @GetMapping("/dashboard")
     public ResponseEntity<GarageOccupancyDashboardDTO> occupancyDashboard(@AuthenticationPrincipal User user) {
-        UUID companyId = user != null ? user.getCompanyId() : null;
-        return ResponseEntity.ok(service.getOccupancyDashboard(companyId));
+        return ResponseEntity.ok(service.getOccupancyDashboard(resolveCompanyId(user)));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<GarageDTO> getById(
             @PathVariable("id") UUID id,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(service.getById(id, user.getCompanyId()));
+        return ResponseEntity.ok(service.getById(id, resolveCompanyId(user)));
     }
 
     @PostMapping
     public ResponseEntity<GarageDTO> create(
             @RequestBody GarageDTO dto,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(service.create(dto, user.getCompanyId()));
+        return ResponseEntity.ok(service.create(dto, resolveCompanyId(user)));
     }
 
     @PutMapping("/{id}")
@@ -65,14 +72,14 @@ public class GarageController {
             @PathVariable("id") UUID id,
             @RequestBody GarageDTO dto,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(service.update(id, dto, user.getCompanyId()));
+        return ResponseEntity.ok(service.update(id, dto, resolveCompanyId(user)));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(
             @PathVariable("id") UUID id,
             @AuthenticationPrincipal User user) {
-        service.delete(id, user.getCompanyId());
+        service.delete(id, resolveCompanyId(user));
         return ResponseEntity.noContent().build();
     }
 
@@ -81,7 +88,7 @@ public class GarageController {
     public ResponseEntity<GarageDTO> getVehicles(
             @PathVariable("id") UUID id,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(service.getById(id, user.getCompanyId()));
+        return ResponseEntity.ok(service.getById(id, resolveCompanyId(user)));
     }
 
     /** Aloca um veículo na garagem (suporta dados opcionais de motorista, entrada, saída, escala e temporário). */

@@ -62,9 +62,6 @@ public class GarageService {
         List<Garage> list = companyId != null
                 ? garageRepository.findByCompanyIdOrderByCreatedAtDesc(companyId)
                 : garageRepository.findAll();
-        if (list.isEmpty() && companyId != null) {
-            list = garageRepository.findAll();
-        }
         return list.stream()
                 .filter(g -> !Boolean.FALSE.equals(g.getActive()))
                 .map(this::buildGarageDTO)

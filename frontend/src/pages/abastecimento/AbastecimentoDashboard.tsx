@@ -267,7 +267,11 @@ const AbastecimentoDashboard: React.FC = () => {
                     </TabsContent>
 
                     <TabsContent value="readings" className="mt-0">
-                        <FuelReadingManagement />
+                        <FuelReadingManagement
+                            fuelRecords={fuelRecords}
+                            vehicles={vehicles}
+                            onRefresh={handleSuccess}
+                        />
                     </TabsContent>
 
                     <TabsContent value="reports" className="mt-0">
