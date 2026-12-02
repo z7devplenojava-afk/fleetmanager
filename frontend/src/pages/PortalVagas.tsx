@@ -1,5 +1,7 @@
 import React from 'react';
 import Navbar from '@/components/Navbar';
+import PortalFooter from '@/components/PortalFooter';
+import { useTheme } from '@/contexts/ThemeContext';
 import { useState, useEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Button } from '@/components/ui/button';
@@ -44,6 +46,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 const PortalVagas = () => {
   const animate = useGSAP();
   const { toast } = useToast();
+  const { isDark } = useTheme();
   
   // Fallback de segurança: garantir que o conteúdo sempre apareça
   useEffect(() => {
@@ -261,36 +264,44 @@ const PortalVagas = () => {
   };
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#1a1a1a' }}>
+    <div className={`min-h-[100svh] public-shell relative overflow-x-hidden ${isDark ? 'bg-[#080a0f] text-slate-100' : 'bg-[#f8fafc] text-slate-900'}`}>
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 top-0 h-[440px] ${
+          isDark ? 'public-hero-glow-dark' : 'public-hero-glow-light'
+        }`}
+      />
       <Helmet>
-        <title>Trabalhe Conosco - Fluxbus Sistema de Gestão para Transporte</title>
-        <meta name="description" content="Faça parte do time Fluxbus. Desenvolvemos o melhor sistema de gestão para empresas de transporte de passageiros. Vagas em tecnologia, produto e suporte." />
+        <title>Trabalhe Conosco - FluxBus Sistema de Gestão para Transporte</title>
+        <meta name="description" content="Faça parte do time FluxBus. Desenvolvemos o melhor sistema de gestão para empresas de transporte de passageiros. Vagas em tecnologia, produto e suporte." />
         <meta name="keywords" content="vagas fluxbus, trabalhe conosco fluxbus, emprego sistema de transporte, desenvolvedor, produto, suporte" />
       </Helmet>
       <Navbar />
 
       {/* Hero Section */}
-      <section className="py-12 sm:py-20 px-4" style={{ backgroundColor: '#292929' }}>
-        <div className="container mx-auto text-center">
-          <h1 className="text-3xl sm:text-4xl md:text-6xl font-bold text-white mb-6" data-animate="fadeUp">
-            Trabalhe no Fluxbus
-          </h1>
-          <p className="text-base sm:text-lg md:text-xl text-gray-300 mb-8 max-w-3xl mx-auto" data-animate="fadeUp" data-delay="200">
-            Faça parte do time que desenvolve o melhor sistema de gestão para empresas de 
-            transporte de passageiros. Transforme a operação de dezenas de empresas com seu trabalho.
+      <section className={`relative pt-14 pb-16 sm:pt-20 sm:pb-20 px-4 border-b ${isDark ? 'border-white/[0.07]' : 'border-slate-200/80'}`}>
+        <div className="container mx-auto max-w-6xl relative z-10 text-center">
+          <p className="text-xs font-semibold uppercase tracking-[0.1em] text-red-500 mb-3">
+            Carreiras & Talentos
           </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center space-y-4 sm:space-y-0 sm:space-x-4 text-gray-300" data-animate="fadeUp" data-delay="400">
-            <div className="flex items-center">
-              <Code2 className="h-4 w-4 sm:h-5 sm:w-5 mr-2" />
-              <span className="text-sm sm:text-base">Tecnologia de Ponta</span>
+          <h1 className={`text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.1] mb-5 ${isDark ? 'text-white' : 'text-slate-950'}`}>
+            Trabalhe no FluxBus
+          </h1>
+          <p className={`text-base sm:text-lg leading-relaxed max-w-[60ch] mx-auto mb-8 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+            Faça parte do time que constrói a plataforma de gestão para empresas de transporte de passageiros, fretamento e frotas.
+          </p>
+          <div className={`flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-sm ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+            <div className="inline-flex items-center gap-2">
+              <Code2 className="h-4 w-4 text-red-500 shrink-0" />
+              <span>Tecnologia de Ponta</span>
             </div>
-            <div className="flex items-center">
-              <Lightbulb className="h-4 w-4 sm:h-5 sm:w-5 mr-2" />
-              <span className="text-sm sm:text-base">Inovação Contínua</span>
+            <div className="inline-flex items-center gap-2">
+              <Lightbulb className="h-4 w-4 text-red-500 shrink-0" />
+              <span>Inovação Contínua</span>
             </div>
-            <div className="flex items-center">
-              <Calendar className="h-4 w-4 sm:h-5 sm:w-5 mr-2" />
-              <span className="text-sm sm:text-base">Crescimento de Carreira</span>
+            <div className="inline-flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-red-500 shrink-0" />
+              <span>Crescimento de Carreira</span>
             </div>
           </div>
         </div>
@@ -684,135 +695,7 @@ const PortalVagas = () => {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="py-8 sm:py-12 px-4 border-t border-red-800" style={{ backgroundColor: '#1a1a1a' }}>
-        <div className="container mx-auto">
-          {/* Primeira linha - Logo e Links */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 lg:gap-12 mb-8">
-            <div className="sm:col-span-2 lg:col-span-1" data-animate="fadeRight">
-              <div className="flex items-center space-x-3 mb-4 sm:mb-6">
-                <Logo size="lg" type="full" />
-              </div>
-              <p className="text-sm sm:text-base lg:text-lg text-gray-300 mb-4 sm:mb-6 leading-relaxed">
-                Sistema completo de gestão para empresas de transporte de passageiros.
-              </p>
-              <div className="flex flex-wrap gap-2 sm:gap-3 lg:gap-4">
-                <a href="tel:+551125551234" className="text-gray-400 hover:text-red-500 transition-colors p-2 sm:p-3 rounded-lg hover:bg-gray-800" title="Telefone">
-                  <Phone className="h-5 w-5 sm:h-6 sm:w-6" />
-                </a>
-                <a href="https://www.instagram.com/fluxbus" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-pink-500 transition-colors p-2 sm:p-3 rounded-lg hover:bg-gray-800" title="Instagram">
-                  <Instagram className="h-5 w-5 sm:h-6 sm:w-6" />
-                </a>
-                <a href="https://www.facebook.com/fluxbus" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-blue-500 transition-colors p-2 sm:p-3 rounded-lg hover:bg-gray-800" title="Facebook">
-                  <Facebook className="h-5 w-5 sm:h-6 sm:w-6" />
-                </a>
-                <a href="https://maps.google.com/?q=Av.+Paulista,+1000+Bela+Vista+Sao+Paulo+SP" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-red-500 transition-colors p-2 sm:p-3 rounded-lg hover:bg-gray-800" title="Localização">
-                  <MapPin className="h-5 w-5 sm:h-6 sm:w-6" />
-                </a>
-              </div>
-            </div>
-            
-            <div data-animate="fadeUp" data-delay="100">
-              <h3 className="text-base sm:text-lg lg:text-xl font-semibold text-white mb-4 sm:mb-6">Módulos</h3>
-              <ul className="space-y-2 sm:space-y-3 text-sm sm:text-base lg:text-lg text-gray-300">
-                <li><a href="/servicos-publico" className="hover:text-red-500 transition-colors block py-1">Gestão de Frota</a></li>
-                <li><a href="/servicos-publico" className="hover:text-red-500 transition-colors block py-1">Gestão de Motoristas</a></li>
-                <li><a href="/servicos-publico" className="hover:text-red-500 transition-colors block py-1">Rotas e Viagens</a></li>
-                <li><a href="/servicos-publico" className="hover:text-red-500 transition-colors block py-1">RH e SST</a></li>
-              </ul>
-            </div>
-            
-            <div data-animate="fadeUp" data-delay="200">
-              <h3 className="text-base sm:text-lg lg:text-xl font-semibold text-white mb-4 sm:mb-6">Sistema</h3>
-              <ul className="space-y-2 sm:space-y-3 text-sm sm:text-base lg:text-lg text-gray-300">
-                <li><a href="/quem-somos" className="hover:text-red-500 transition-colors block py-1">Sobre o Fluxbus</a></li>
-                <li><a href="/trabalhe-conosco" className="hover:text-red-500 transition-colors block py-1">Carreiras</a></li>
-                <li><a href="/contato" className="hover:text-red-500 transition-colors block py-1">Contato</a></li>
-                <li className="mt-3 sm:mt-4">
-                  <a href="/login" className="inline-block text-black hover:text-gray-800 px-3 py-2 sm:px-4 sm:py-2 rounded text-sm sm:text-base font-medium transition-colors bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700">
-                    Área Administrativa
-                  </a>
-                </li>
-              </ul>
-            </div>
-            
-            <div data-animate="fadeUp" data-delay="300">
-              <h3 className="text-base sm:text-lg lg:text-xl font-semibold text-white mb-4 sm:mb-6">Legal</h3>
-              <ul className="space-y-2 sm:space-y-3 text-sm sm:text-base lg:text-lg text-gray-300">
-                <li><a href="/politicas-privacidade" className="hover:text-red-500 transition-colors block py-1">Política de Privacidade</a></li>
-                <li><a href="/termos-condicoes" className="hover:text-red-500 transition-colors block py-1">Termos e Condições</a></li>
-                <li><a href="#" className="hover:text-red-500 transition-colors block py-1">Cookies</a></li>
-              </ul>
-            </div>
-          </div>
-
-          {/* Segunda linha - Contatos centralizados em 2 colunas */}
-          <div className="flex justify-center">
-            <div className="w-full max-w-5xl" data-animate="fadeUp" data-delay="400">
-              <h3 className="text-center text-xl sm:text-2xl lg:text-3xl font-semibold text-white mb-6 sm:mb-8">Contatos</h3>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8 lg:gap-12">
-                {/* Sede SP */}
-                <div className="bg-gray-800/50 rounded-xl p-6 sm:p-8 border border-red-800 hover:border-red-700 transition-colors">
-                  <h4 className="text-lg sm:text-xl font-semibold text-white mb-4 sm:mb-6 flex items-center">
-                    <Building className="h-6 w-6 mr-3 text-red-600" />
-                    Sede – São Paulo/SP
-                  </h4>
-                  <div className="space-y-4 text-sm sm:text-base text-gray-300">
-                    <p className="flex items-start">
-                      <MapPin className="h-5 w-5 mr-3 mt-0.5 flex-shrink-0 text-red-600" />
-                      <span className="leading-relaxed">Av. Paulista, 1000<br />Bela Vista – São Paulo – SP</span>
-                    </p>
-                    <p className="flex items-center">
-                      <Phone className="h-5 w-5 mr-3 flex-shrink-0 text-red-600" />
-                      <a href="tel:+551125551234" className="hover:text-red-500 transition-colors font-medium">(11) 2555-1234</a>
-                    </p>
-                    <p className="flex items-center">
-                      <Phone className="h-5 w-5 mr-3 flex-shrink-0 text-red-600" />
-                      <a href="tel:+5511987654321" className="hover:text-red-500 transition-colors font-medium">(11) 98765-4321</a>
-                    </p>
-                    <p className="flex items-center">
-                      <Mail className="h-5 w-5 mr-3 flex-shrink-0 text-red-600" />
-                      <a href="mailto:rh@fluxbus.com.br" className="hover:text-red-500 transition-colors text-xs sm:text-sm break-all">rh@fluxbus.com.br</a>
-                    </p>
-                  </div>
-                </div>
-                
-                {/* Atendimento Comercial */}
-                <div className="bg-gray-800/50 rounded-xl p-6 sm:p-8 border border-red-800 hover:border-red-700 transition-colors">
-                  <h4 className="text-lg sm:text-xl font-semibold text-white mb-4 sm:mb-6 flex items-center">
-                    <MessageCircle className="h-6 w-6 mr-3 text-red-600" />
-                    RH e Carreiras
-                  </h4>
-                  <div className="space-y-4 text-sm sm:text-base text-gray-300">
-                    <p className="flex items-start">
-                      <MapPin className="h-5 w-5 mr-3 mt-0.5 flex-shrink-0 text-red-600" />
-                      <span className="leading-relaxed">Rua do Catete, 150<br />Catete – Rio de Janeiro – RJ</span>
-                    </p>
-                    <p className="flex items-center">
-                      <Phone className="h-5 w-5 mr-3 flex-shrink-0 text-red-600" />
-                      <a href="tel:+552125551234" className="hover:text-red-500 transition-colors font-medium">(21) 2555-1234</a>
-                    </p>
-                    <p className="flex items-center">
-                      <MessageCircle className="h-5 w-5 mr-3 flex-shrink-0 text-green-500" />
-                      <a href="https://wa.me/5521987654321" target="_blank" rel="noopener noreferrer" className="hover:text-green-400 transition-colors font-medium">
-                        (21) 98765-4321 (WhatsApp RH)
-                      </a>
-                    </p>
-                    <p className="flex items-center">
-                      <Mail className="h-5 w-5 mr-3 flex-shrink-0 text-red-600" />
-                      <span className="font-medium">Seg a Sex, 09h às 18h</span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <div className="border-t border-red-800 mt-6 pt-6 text-center text-gray-400" data-animate="fadeUp">
-            <p className="text-xs sm:text-sm">&copy; 2026 Fluxbus - Sistema de Gestão para Transporte de Passageiros. Todos os direitos reservados.</p>
-          </div>
-        </div>
-      </footer>
+      <PortalFooter />
     </div>
   );
 };

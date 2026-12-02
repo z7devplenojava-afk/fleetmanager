@@ -159,8 +159,11 @@ public class MaterialRequisitionService {
         long slaTargetMinutes = (dto.getUrgency() == MaterialRequisition.UrgencyLevel.EMERGENCIA) ? 240L : 4320L; // 4h para Emergência, 72h para Normal
 
         String originDept = (dto.getOriginDepartment() != null && !dto.getOriginDepartment().trim().isEmpty())
-                ? dto.getOriginDepartment().trim().toUpperCase()
+                ? dto.getOriginDepartment().trim()
                 : "OPERATIONAL";
+        if (originDept.length() > 50) {
+            originDept = originDept.substring(0, 50);
+        }
 
         BigDecimal reqQty = dto.getQuantity() != null && dto.getQuantity().compareTo(BigDecimal.ZERO) > 0
                 ? dto.getQuantity()

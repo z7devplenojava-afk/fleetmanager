@@ -51,6 +51,7 @@ import fleetWorkOrderService, { FleetWorkOrder } from '@/services/fleetWorkOrder
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { employeeService } from '@/services/employeeService';
+import departmentService, { Department } from '@/services/departmentService';
 import { StandaloneRequisitionModal } from './StandaloneRequisitionModal';
 import { RequisitionsReportModal } from './RequisitionsReportModal';
 
@@ -67,6 +68,7 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
   const [requisitions, setRequisitions] = useState<MaterialRequisition[]>([]);
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
   const [workOrders, setWorkOrders] = useState<FleetWorkOrder[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -123,16 +125,18 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [reqs, items, wos, emps] = await Promise.all([
+      const [reqs, items, wos, emps, depts] = await Promise.all([
         materialRequisitionService.listRequisitions().catch(() => []),
         stockService.getAllItems().catch(() => []),
         fleetWorkOrderService.findAll().catch(() => []),
-        employeeService.getAllEmployees().catch(() => [])
+        employeeService.getAllEmployees().catch(() => []),
+        departmentService.listActive().catch(() => departmentService.listAll().catch(() => []))
       ]);
       setRequisitions(Array.isArray(reqs) ? reqs : []);
       setStockItems(Array.isArray(items) ? items : []);
       setWorkOrders(Array.isArray(wos) ? wos : []);
       setEmployees(Array.isArray(emps) ? emps : []);
+      setDepartments(Array.isArray(depts) ? depts : []);
     } catch (error) {
       console.error('Erro ao carregar requisições do almoxarifado:', error);
       toast({
@@ -1344,10 +1348,20 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
                 <SelectTrigger className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs">
                   <SelectValue placeholder="Selecione o departamento..." />
                 </SelectTrigger>
-                <SelectContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray">
-                  <SelectItem value="OPERATIONAL">⚙️ Operacional / Manutenção</SelectItem>
-                  <SelectItem value="RH_DP">👥 RH / Departamento Pessoal</SelectItem>
-                  <SelectItem value="STOCK">📦 Estoque / Almoxarifado</SelectItem>
+                <SelectContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray max-h-60">
+                  {departments.length > 0 ? (
+                    departments.map((d) => (
+                      <SelectItem key={d.id} value={d.name}>
+                        {d.name}
+                      </SelectItem>
+                    ))
+                  ) : (
+                    <>
+                      <SelectItem value="OPERATIONAL">⚙️ Operacional / Manutenção</SelectItem>
+                      <SelectItem value="RH_DP">👥 RH / Departamento Pessoal</SelectItem>
+                      <SelectItem value="STOCK">📦 Estoque / Almoxarifado</SelectItem>
+                    </>
+                  )}
                 </SelectContent>
               </Select>
             </div>

@@ -6,6 +6,7 @@ import Logo from '../components/Logo';
 import { useAuth } from '@/contexts/AuthContext';
 import api from '@/lib/axios';
 import { resolveCompanyLogoUrl } from '@/utils/logoUtils';
+import { useTransparentLogo } from '@/hooks/useTransparentLogo';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   Dialog,
@@ -43,12 +44,15 @@ const Login = () => {
     return null;
   }, []);
 
-  // Monta URL da logo da empresa
+  // Monta URL da logo da empresa e remove automaticamente fundo preto sólido (JPG/PNG)
   const empresaLogoSrc = useMemo(() => {
     return resolveCompanyLogoUrl(
       resolvedEmpresa?.logoUrl || resolvedEmpresa?.iconUrl || lastEmpresa?.logoUrl
     );
   }, [resolvedEmpresa, lastEmpresa]);
+
+  const { src: cleanEmpresaLogoSrc, ready: logoReady } = useTransparentLogo(empresaLogoSrc);
+  const displayEmpresa = resolvedEmpresa || lastEmpresa;
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -280,17 +284,17 @@ const Login = () => {
       </div>
 
       <div className="min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6 animate-fade-in relative">
-        <div className="mb-8 flex flex-col items-center drop-shadow-[0_0_30px_rgba(255,255,255,0.15)]" data-animate="fadeDown">
-          {empresaLogoSrc ? (
+        <div className="mb-8 flex flex-col items-center" data-animate="fadeDown">
+          {cleanEmpresaLogoSrc ? (
             <div className="flex flex-col items-center gap-3">
               <img
-                src={empresaLogoSrc}
-                alt={lastEmpresa?.nome || 'Empresa'}
-                className="h-20 w-auto object-contain rounded-xl shadow-lg"
+                src={cleanEmpresaLogoSrc}
+                alt={displayEmpresa?.nome || 'Empresa'}
+                className={`h-20 w-auto max-w-[280px] object-contain bg-transparent drop-shadow-md transition-opacity duration-200 ${logoReady ? 'opacity-100' : 'opacity-0'}`}
                 onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
               />
-              {lastEmpresa?.nome && (
-                <span className="text-xl font-bold text-white tracking-tight">{lastEmpresa.nome}</span>
+              {displayEmpresa?.nome && !resolvedEmpresa && (
+                <span className="text-xl font-bold text-white tracking-tight">{displayEmpresa.nome}</span>
               )}
             </div>
           ) : lastEmpresa?.nome ? (

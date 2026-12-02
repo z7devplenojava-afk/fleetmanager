@@ -8,6 +8,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import NotificationBell from './NotificationBell';
 import ThemeToggle from './ui/theme-toggle';
 import { resolveCompanyLogoUrl } from '@/utils/logoUtils';
+import { useTransparentLogo } from '@/hooks/useTransparentLogo';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getFluxbusLogoSrc } from '@/lib/brandAssets';
 
@@ -40,7 +41,8 @@ const Header: React.FC = () => {
         : (hasSelectedCompany && isSilvestre
           ? '/images/sao-silvestre-logo.png?v=clean3'
           : null)));
-  const logoSrc = (!logoError && resolvedLogo) ? resolvedLogo : null;
+  const { src: cleanResolvedLogo } = useTransparentLogo(resolvedLogo);
+  const logoSrc = (!logoError && cleanResolvedLogo) ? cleanResolvedLogo : null;
 
   return (
     <header
@@ -58,7 +60,7 @@ const Header: React.FC = () => {
                 src={logoSrc}
                 alt={empresa?.nome || 'Empresa'}
                 onError={() => setLogoError(true)}
-                className={`h-8 sm:h-10 md:h-12 w-auto object-contain min-w-[28px] max-h-12 flex-shrink-0 ${isLight ? 'mix-blend-multiply dark:mix-blend-normal' : ''}`}
+                className={`h-8 sm:h-10 md:h-12 w-auto object-contain min-w-[28px] max-h-12 flex-shrink-0 bg-transparent ${isLight && !logoSrc.startsWith('data:') ? 'mix-blend-multiply dark:mix-blend-normal' : ''}`}
               />
               {empresa?.nome && (
                 <div className="hidden sm:flex flex-col -space-y-1 min-w-0">

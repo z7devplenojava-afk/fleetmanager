@@ -263,3 +263,253 @@ export function resolveAvatarUrl(avatarUrl?: string | null): string | null {
 
   return `${origin}/api/uploads/avatars/${trimmed.replace(/^\/+/, '')}`;
 }
+
+const transparentLogoCache = new Map<string, string>();
+const transparentLogoInFlight = new Map<string, Promise<string>>();
+
+function loadImageElement(url: string, crossOrigin?: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (crossOrigin) img.crossOrigin = crossOrigin;
+    img.onload = () => resolve(img);
+    img.onerror = (err) => reject(err);
+    img.src = url;
+  });
+}
+
+/**
+ * Remove automaticamente o fundo preto sólido das bordas de logomarcas enviadas (JPG/PNG/WebP),
+ * preservando integralmente o emblema interno e aplicando suavização (anti-aliasing) e recorte automático.
+ * Se a imagem já possuir transparência ou não tiver fundo preto nas bordas, retorna a URL original intacta.
+ */
+export async function removeDarkLogoBackground(src: string): Promise<string> {
+  if (!src || typeof window === 'undefined' || typeof document === 'undefined') {
+    return src;
+  }
+  // Pular SVGs e assets oficiais já transparentes
+  const lower = src.toLowerCase();
+  if (
+    lower.endsWith('.svg') ||
+    lower.startsWith('data:image/svg') ||
+    lower.includes('/fluxbus-logo') ||
+    lower.includes('/fluxbus-icon') ||
+    lower.includes('/images/sao-silvestre-logo') ||
+    lower.includes('/images/sao-silvestre-icon')
+  ) {
+    return src;
+  }
+
+  const cached = transparentLogoCache.get(src);
+  if (cached) return cached;
+
+  const existingPromise = transparentLogoInFlight.get(src);
+  if (existingPromise) return existingPromise;
+
+  const job = (async (): Promise<string> => {
+    let objectUrl: string | null = null;
+    try {
+      let img: HTMLImageElement;
+      try {
+        const res = await fetch(src, { credentials: 'include' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        objectUrl = URL.createObjectURL(blob);
+        img = await loadImageElement(objectUrl);
+      } catch {
+        img = await loadImageElement(src, 'anonymous');
+      }
+
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (w < 8 || h < 8 || w > 2400 || h > 2400) {
+        transparentLogoCache.set(src, src);
+        return src;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return src;
+
+      ctx.drawImage(img, 0, 0, w, h);
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const data = imageData.data;
+
+      // 1. Verificar os 4 cantos: se já houver transparência relevante, não alterar
+      const cornerCoords = [
+        [0, 0],
+        [w - 1, 0],
+        [0, h - 1],
+        [w - 1, h - 1],
+        [Math.min(2, w - 1), Math.min(2, h - 1)],
+        [Math.max(0, w - 3), Math.min(2, h - 1)],
+        [Math.min(2, w - 1), Math.max(0, h - 3)],
+        [Math.max(0, w - 3), Math.max(0, h - 3)],
+      ];
+
+      let transparentCorners = 0;
+      let darkCorners = 0;
+      for (const [cx, cy] of cornerCoords) {
+        const idx = (cy * w + cx) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const a = data[idx + 3];
+        if (a < 200) transparentCorners++;
+        else if (Math.max(r, g, b) < 38) darkCorners++;
+      }
+
+      if (transparentCorners >= 4 || darkCorners < 5) {
+        transparentLogoCache.set(src, src);
+        return src;
+      }
+
+      // 2. Confirmar que a maioria do perímetro externo é escura/preta
+      let borderTotal = 0;
+      let borderDark = 0;
+      const isDarkBgPixel = (idx: number): boolean => {
+        const a = data[idx + 3];
+        if (a < 30) return true;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        return max < 42 || (max < 58 && (max - min) < 18);
+      };
+
+      for (let x = 0; x < w; x++) {
+        borderTotal += 2;
+        if (isDarkBgPixel((0 * w + x) * 4)) borderDark++;
+        if (isDarkBgPixel(((h - 1) * w + x) * 4)) borderDark++;
+      }
+      for (let y = 1; y < h - 1; y++) {
+        borderTotal += 2;
+        if (isDarkBgPixel((y * w + 0) * 4)) borderDark++;
+        if (isDarkBgPixel((y * w + (w - 1)) * 4)) borderDark++;
+      }
+
+      if (borderDark / Math.max(1, borderTotal) < 0.55) {
+        transparentLogoCache.set(src, src);
+        return src;
+      }
+
+      // 3. BFS flood-fill a partir de todos os pixels escuros conectados à borda
+      const totalPixels = w * h;
+      const visited = new Uint8Array(totalPixels);
+      const removed = new Uint8Array(totalPixels);
+      const queue = new Int32Array(totalPixels);
+      let head = 0;
+      let tail = 0;
+
+      const enqueueIfDark = (x: number, y: number) => {
+        const pos = y * w + x;
+        if (visited[pos]) return;
+        const idx = pos * 4;
+        if (isDarkBgPixel(idx)) {
+          visited[pos] = 1;
+          removed[pos] = 1;
+          queue[tail++] = pos;
+        }
+      };
+
+      for (let x = 0; x < w; x++) {
+        enqueueIfDark(x, 0);
+        enqueueIfDark(x, h - 1);
+      }
+      for (let y = 1; y < h - 1; y++) {
+        enqueueIfDark(0, y);
+        enqueueIfDark(w - 1, y);
+      }
+
+      while (head < tail) {
+        const pos = queue[head++];
+        const x = pos % w;
+        const y = (pos - x) / w;
+
+        if (x > 0) enqueueIfDark(x - 1, y);
+        if (x < w - 1) enqueueIfDark(x + 1, y);
+        if (y > 0) enqueueIfDark(x, y - 1);
+        if (y < h - 1) enqueueIfDark(x, y + 1);
+      }
+
+      // Aplicar transparência aos pixels removidos
+      for (let pos = 0; pos < totalPixels; pos++) {
+        if (removed[pos]) {
+          data[pos * 4 + 3] = 0;
+        }
+      }
+
+      // 4. Suavização (anti-aliasing) na borda de transição entre o fundo preto e o emblema
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const pos = y * w + x;
+          if (removed[pos]) continue;
+          const touchesBg =
+            removed[pos - 1] || removed[pos + 1] || removed[pos - w] || removed[pos + w];
+          if (!touchesBg) continue;
+          const idx = pos * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          if (max < 82 && (max - min) < 30) {
+            const factor = Math.max(0, Math.min(1, (max - 22) / 60));
+            data[idx + 3] = Math.round(data[idx + 3] * factor);
+          }
+        }
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+
+      // 5. Recorte automático da margem transparente (com 2px de respiro)
+      let minX = w;
+      let minY = h;
+      let maxX = 0;
+      let maxY = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (data[(y * w + x) * 4 + 3] > 12) {
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (maxX <= minX || maxY <= minY) {
+        transparentLogoCache.set(src, src);
+        return src;
+      }
+
+      const pad = 2;
+      const cropX = Math.max(0, minX - pad);
+      const cropY = Math.max(0, minY - pad);
+      const cropW = Math.min(w - cropX, maxX - minX + 1 + pad * 2);
+      const cropH = Math.min(h - cropY, maxY - minY + 1 + pad * 2);
+
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = cropW;
+      outCanvas.height = cropH;
+      const outCtx = outCanvas.getContext('2d');
+      if (!outCtx) return src;
+
+      outCtx.drawImage(canvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+      const resultUrl = outCanvas.toDataURL('image/png');
+      transparentLogoCache.set(src, resultUrl);
+      return resultUrl;
+    } catch {
+      transparentLogoCache.set(src, src);
+      return src;
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      transparentLogoInFlight.delete(src);
+    }
+  })();
+
+  transparentLogoInFlight.set(src, job);
+  return job;
+}

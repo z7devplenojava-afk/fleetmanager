@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import api from '@/lib/axios';
 import {
   materialRequisitionService,
   CreateRequisitionPayload,
@@ -30,18 +31,21 @@ import {
 import { stockService } from '@/services/stockService';
 import fleetService from '@/services/fleetService';
 import fleetWorkOrderService, { FleetWorkOrder } from '@/services/fleetWorkOrderService';
-import { StockItem } from '@/types/stock';
+import departmentService, { Department } from '@/services/departmentService';
 import { VehicleBattery } from '@/services/vehicleBatteryService';
 import {
   AlertTriangle,
   BatteryCharging,
   Building2,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Loader2,
   Package,
   Search,
   Truck,
+  Wrench,
+  X,
 } from 'lucide-react';
 
 export interface StandaloneRequisitionModalProps {
@@ -56,6 +60,39 @@ export interface StandaloneRequisitionModalProps {
   allowWorkOrderLink?: boolean;
 }
 
+interface UnifiedCatalogItem {
+  id: string;
+  stockItemId?: string;
+  code: string;
+  name: string;
+  unit: string;
+  currentQuantity: number;
+  description?: string;
+  source: 'STOCK' | 'PRODUCT' | 'INVENTORY';
+}
+
+const normalizeText = (value?: string | null): string =>
+  (value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+const unwrapList = <T,>(raw: any): T[] => {
+  if (Array.isArray(raw)) return raw;
+  if (Array.isArray(raw?.content)) return raw.content;
+  if (Array.isArray(raw?.data)) return raw.data;
+  if (Array.isArray(raw?.data?.content)) return raw.data.content;
+  return [];
+};
+
+const FALLBACK_DEPARTMENTS: Department[] = [
+  { id: 'OPERATIONAL', name: 'Operacional / Manutenção' },
+  { id: 'STOCK', name: 'Estoque / Almoxarifado' },
+  { id: 'FROTA', name: 'Gestão de Frota' },
+  { id: 'RH_DP', name: 'RH / Administrativo' },
+];
+
 export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProps> = ({
   open,
   onOpenChange,
@@ -68,13 +105,37 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
   const { user } = useAuth();
 
   const [loadingRefs, setLoadingRefs] = useState(false);
+  const [searchingServerItems, setSearchingServerItems] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [stockItems, setStockItems] = useState<StockItem[]>([]);
+
+  // Listas vindas do banco de dados
+  const [catalogItems, setCatalogItems] = useState<UnifiedCatalogItem[]>([]);
+  const [serverSearchItems, setServerSearchItems] = useState<UnifiedCatalogItem[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [workOrders, setWorkOrders] = useState<FleetWorkOrder[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
 
+  // Controles de dropdowns inline pesquisáveis
   const [itemSearch, setItemSearch] = useState('');
-  const [selectedStockItemId, setSelectedStockItemId] = useState<string>('');
+  const [itemDropdownOpen, setItemDropdownOpen] = useState(false);
+
+  const [vehicleSearch, setVehicleSearch] = useState('');
+  const [vehicleDropdownOpen, setVehicleDropdownOpen] = useState(false);
+
+  const [woSearch, setWoSearch] = useState('');
+  const [woDropdownOpen, setWoDropdownOpen] = useState(false);
+
+  const [deptSearch, setDeptSearch] = useState('');
+  const [deptDropdownOpen, setDeptDropdownOpen] = useState(false);
+
+  // Refs para fechar dropdown ao clicar fora
+  const itemBoxRef = useRef<HTMLDivElement>(null);
+  const vehicleBoxRef = useRef<HTMLDivElement>(null);
+  const woBoxRef = useRef<HTMLDivElement>(null);
+  const deptBoxRef = useRef<HTMLDivElement>(null);
+
+  // Campos do formulário
+  const [selectedCatalogItem, setSelectedCatalogItem] = useState<UnifiedCatalogItem | null>(null);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string>('');
   const [itemName, setItemName] = useState('');
@@ -82,13 +143,26 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
   const [quantity, setQuantity] = useState<number>(1);
   const [unit, setUnit] = useState<string>('UN');
   const [urgency, setUrgency] = useState<RequisitionUrgency>('NORMAL');
-  const [originDepartment, setOriginDepartment] = useState<string>('OPERATIONAL');
+  const [originDepartment, setOriginDepartment] = useState<string>('');
   const [justification, setJustification] = useState('');
   const [deductImmediately, setDeductImmediately] = useState<boolean>(true);
   const [receivedByName, setReceivedByName] = useState<string>('');
   const [deliveryNotes, setDeliveryNotes] = useState<string>('');
 
-  // Carregar listas de estoque, veículos e OSs quando abrir
+  // Fechar dropdowns ao clicar fora
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (itemBoxRef.current && !itemBoxRef.current.contains(target)) setItemDropdownOpen(false);
+      if (vehicleBoxRef.current && !vehicleBoxRef.current.contains(target)) setVehicleDropdownOpen(false);
+      if (woBoxRef.current && !woBoxRef.current.contains(target)) setWoDropdownOpen(false);
+      if (deptBoxRef.current && !deptBoxRef.current.contains(target)) setDeptDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  // Carregar dados reais do banco de dados ao abrir o modal
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -96,43 +170,138 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
 
     Promise.all([
       stockService.getAllItems().catch(() => []),
-      fleetService.getVehicles().catch(() => []),
-      allowWorkOrderLink ? fleetWorkOrderService.findAll().catch(() => []) : Promise.resolve([]),
+      api.get('/api/products').then((r) => unwrapList<any>(r.data)).catch(() => []),
+      api.get('/api/inventory-items/all').then((r) => unwrapList<any>(r.data)).catch(() => []),
+      fleetService
+        .getVehicles(true)
+        .catch(() => api.get('/api/vehicles').then((r) => unwrapList<any>(r.data)).catch(() => [])),
+      allowWorkOrderLink
+        ? fleetWorkOrderService
+            .findAll()
+            .then((res) => unwrapList<FleetWorkOrder>(res))
+            .catch(() => api.get('/api/fleet-work-orders').then((r) => unwrapList<FleetWorkOrder>(r.data)).catch(() => []))
+        : Promise.resolve([]),
+      departmentService
+        .listActive()
+        .then((res) => {
+          const active = unwrapList<Department>(res);
+          if (active.length > 0) return active;
+          return departmentService.listAll().then((all) => unwrapList<Department>(all)).catch(() => []);
+        })
+        .catch(() => departmentService.listAll().then((all) => unwrapList<Department>(all)).catch(() => [])),
     ])
-      .then(([items, vehs, wos]) => {
+      .then(([rawStock, rawProducts, rawInventory, rawVehicles, rawWos, rawDepts]) => {
         if (cancelled) return;
-        const safeItems = Array.isArray(items) ? items : [];
-        setStockItems(safeItems);
-        setVehicles(Array.isArray(vehs) ? vehs : []);
-        setWorkOrders(Array.isArray(wos) ? wos : []);
 
-        // Se abriu a partir de uma bateria específica, tentar vincular automaticamente o StockItem correspondente
+        // Consolidar itens do estoque (priorizando stock_items, complementando com products e inventory_items)
+        const mergedMap = new Map<string, UnifiedCatalogItem>();
+
+        unwrapList<any>(rawStock).forEach((si) => {
+          const name = (si.fullName || si.name || '').trim();
+          if (!name) return;
+          const code = (si.code || '').trim();
+          const key = code ? `code:${normalizeText(code)}` : `name:${normalizeText(name)}`;
+          mergedMap.set(key, {
+            id: si.id,
+            stockItemId: si.id,
+            code,
+            name,
+            unit: si.unit || si.unitMeasure || 'UN',
+            currentQuantity: Number(si.currentQuantity ?? 0),
+            description: si.description || '',
+            source: 'STOCK',
+          });
+        });
+
+        unwrapList<any>(rawProducts).forEach((p) => {
+          const name = (p.name || p.description || '').trim();
+          if (!name) return;
+          const code = (p.sku || p.code || '').trim();
+          const key = code ? `code:${normalizeText(code)}` : `name:${normalizeText(name)}`;
+          if (!mergedMap.has(key)) {
+            mergedMap.set(key, {
+              id: `prod-${p.id}`,
+              code,
+              name,
+              unit: p.unit || p.unitOfMeasure || 'UN',
+              currentQuantity: Number(p.currentStock ?? p.quantity ?? p.stockQuantity ?? 0),
+              description: p.description || '',
+              source: 'PRODUCT',
+            });
+          }
+        });
+
+        unwrapList<any>(rawInventory).forEach((inv) => {
+          const name = (inv.itemName || inv.name || '').trim();
+          if (!name) return;
+          const code = (inv.code || inv.sku || '').trim();
+          const key = code ? `code:${normalizeText(code)}` : `name:${normalizeText(name)}`;
+          if (!mergedMap.has(key)) {
+            mergedMap.set(key, {
+              id: `inv-${inv.id}`,
+              code,
+              name,
+              unit: inv.unit || 'UN',
+              currentQuantity: Number(inv.quantity ?? inv.currentQuantity ?? 0),
+              description: inv.brand || inv.description || '',
+              source: 'INVENTORY',
+            });
+          }
+        });
+
+        const unifiedItems = Array.from(mergedMap.values()).sort((a, b) =>
+          a.name.localeCompare(b.name, 'pt-BR')
+        );
+        const safeVehicles = unwrapList<any>(rawVehicles);
+        const safeWos = unwrapList<FleetWorkOrder>(rawWos);
+        const safeDepts = unwrapList<Department>(rawDepts);
+
+        setCatalogItems(unifiedItems);
+        setVehicles(safeVehicles);
+        setWorkOrders(safeWos);
+        setDepartments(safeDepts.length > 0 ? safeDepts : FALLBACK_DEPARTMENTS);
+
+        // Selecionar primeiro departamento do banco se ainda não escolhido
+        setOriginDepartment((prev) => {
+          if (prev) return prev;
+          const list = safeDepts.length > 0 ? safeDepts : FALLBACK_DEPARTMENTS;
+          const manut = list.find((d) =>
+            normalizeText(d.name).includes('manut') || normalizeText(d.name).includes('operac')
+          );
+          return (manut || list[0])?.name || 'Operacional / Manutenção';
+        });
+
+        // Se abriu a partir de uma bateria específica, tentar vincular automaticamente o StockItem
         if (initialBattery) {
-          let matchedItem: StockItem | undefined;
+          let matchedItem: UnifiedCatalogItem | undefined;
           const notes = initialBattery.notes || '';
           const idMatch = notes.match(/\[STOCK_ITEM:([0-9a-fA-F-]+)\]/);
           if (idMatch) {
-            matchedItem = safeItems.find((i) => i.id === idMatch[1]);
+            matchedItem = unifiedItems.find((i) => i.stockItemId === idMatch[1]);
           }
           if (!matchedItem) {
             const codeMatch = notes.match(/Item:\s*([^\s[]+)/);
             if (codeMatch) {
-              matchedItem = safeItems.find((i) => i.code?.toLowerCase() === codeMatch[1].toLowerCase());
+              matchedItem = unifiedItems.find(
+                (i) => normalizeText(i.code) === normalizeText(codeMatch[1])
+              );
             }
           }
           if (!matchedItem && initialBattery.model) {
-            const mLower = initialBattery.model.toLowerCase();
-            matchedItem = safeItems.find((i) => (i.name || '').toLowerCase().includes(mLower));
+            const mNorm = normalizeText(initialBattery.model);
+            matchedItem = unifiedItems.find((i) => normalizeText(i.name).includes(mNorm));
           }
           if (matchedItem) {
-            setSelectedStockItemId(matchedItem.id);
+            setSelectedCatalogItem(matchedItem);
           }
         } else if (initialStockItemId) {
-          const found = safeItems.find((i) => i.id === initialStockItemId);
+          const found = unifiedItems.find(
+            (i) => i.stockItemId === initialStockItemId || i.id === initialStockItemId
+          );
           if (found) {
-            setSelectedStockItemId(found.id);
-            setItemName(found.name || '');
-            setItemCode(found.code || '');
+            setSelectedCatalogItem(found);
+            setItemName(found.name);
+            setItemCode(found.code);
             setUnit(found.unit || 'UN');
           }
         }
@@ -146,14 +315,63 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     };
   }, [open, initialBattery, initialStockItemId, allowWorkOrderLink]);
 
+  // Busca complementar no servidor (/api/stock/items/search) quando usuário digita 2+ caracteres
+  useEffect(() => {
+    if (!open) return;
+    const term = itemSearch.trim();
+    if (term.length < 2) {
+      setServerSearchItems([]);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setSearchingServerItems(true);
+      stockService
+        .searchItems({ searchTerm: term }, 0, 50)
+        .then((page) => {
+          if (cancelled) return;
+          const list = unwrapList<any>(page).map((si) => ({
+            id: si.id,
+            stockItemId: si.id,
+            code: (si.code || '').trim(),
+            name: (si.fullName || si.name || '').trim(),
+            unit: si.unit || si.unitMeasure || 'UN',
+            currentQuantity: Number(si.currentQuantity ?? 0),
+            description: si.description || '',
+            source: 'STOCK' as const,
+          }));
+          setServerSearchItems(list);
+        })
+        .catch(() => {
+          if (!cancelled) setServerSearchItems([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingServerItems(false);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, itemSearch]);
+
   // Reset / Pré-preenchimento ao abrir o modal
   useEffect(() => {
     if (!open) return;
     setItemSearch('');
+    setItemDropdownOpen(false);
+    setVehicleSearch('');
+    setVehicleDropdownOpen(false);
+    setWoSearch('');
+    setWoDropdownOpen(false);
+    setDeptSearch('');
+    setDeptDropdownOpen(false);
     setSelectedWorkOrderId('');
     setSelectedVehicleId(initialBattery?.vehicleId || '');
     setUrgency('NORMAL');
-    setOriginDepartment('OPERATIONAL');
+    setOriginDepartment('');
     setReceivedByName((user as any)?.name || (user as any)?.username || '');
     setDeliveryNotes('');
     setDeductImmediately(true);
@@ -168,7 +386,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
       ]
         .filter(Boolean)
         .join(' ');
-      setSelectedStockItemId('');
+      setSelectedCatalogItem(null);
       setItemName(label || `Bateria ${initialBattery.batteryCode || ''}`.trim());
       setItemCode(initialBattery.batteryCode || initialBattery.serialNumber || '');
       setQuantity(1);
@@ -177,7 +395,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
         `Requisição avulsa da bateria ${initialBattery.batteryCode || initialBattery.serialNumber || ''} (${initialBattery.brand || ''} ${initialBattery.capacity || ''}) para aplicação na frota.`.trim()
       );
     } else {
-      setSelectedStockItemId(initialStockItemId || '');
+      setSelectedCatalogItem(null);
       setItemName('');
       setItemCode('');
       setQuantity(1);
@@ -186,56 +404,103 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     }
   }, [open, initialBattery, initialStockItemId, user]);
 
-  const selectedStockItem = useMemo(
-    () => stockItems.find((i) => i.id === selectedStockItemId) || null,
-    [stockItems, selectedStockItemId]
+  // Lista combinada e filtrada (sem acento) de itens do estoque
+  const filteredCatalogItems = useMemo(() => {
+    const q = normalizeText(itemSearch);
+    const byId = new Map<string, UnifiedCatalogItem>();
+    catalogItems.forEach((it) => byId.set(it.id, it));
+    serverSearchItems.forEach((it) => byId.set(it.id, it));
+    const all = Array.from(byId.values());
+
+    if (!q) return all.slice(0, 60);
+    return all
+      .filter((i) => {
+        const hay = normalizeText(`${i.name} ${i.code} ${i.description || ''}`);
+        return hay.includes(q);
+      })
+      .slice(0, 60);
+  }, [catalogItems, serverSearchItems, itemSearch]);
+
+  // Lista filtrada de veículos
+  const filteredVehicles = useMemo(() => {
+    const q = normalizeText(vehicleSearch);
+    if (!q) return vehicles.slice(0, 60);
+    return vehicles
+      .filter((v) => {
+        const hay = normalizeText(
+          `${v.plate || v.placa || ''} ${v.fleetNumber || v.prefixo || ''} ${v.brand || v.marca || ''} ${v.model || v.modelo || ''}`
+        );
+        return hay.includes(q);
+      })
+      .slice(0, 60);
+  }, [vehicles, vehicleSearch]);
+
+  // Lista filtrada de OSs
+  const filteredWorkOrders = useMemo(() => {
+    const q = normalizeText(woSearch);
+    if (!q) return workOrders.slice(0, 60);
+    return workOrders
+      .filter((wo) => {
+        const plate = wo.vehicle?.plate || (wo as any).vehiclePlate || '';
+        const model = wo.vehicle?.model || (wo as any).vehicleModel || '';
+        const hay = normalizeText(`${wo.osNumber || wo.id} ${plate} ${model} ${wo.title || ''} ${(wo as any).description || ''}`);
+        return hay.includes(q);
+      })
+      .slice(0, 60);
+  }, [workOrders, woSearch]);
+
+  // Lista filtrada de departamentos
+  const filteredDepartments = useMemo(() => {
+    const q = normalizeText(deptSearch);
+    if (!q) return departments;
+    return departments.filter((d) =>
+      normalizeText(`${d.name} ${d.description || ''}`).includes(q)
+    );
+  }, [departments, deptSearch]);
+
+  const selectedVehicle = useMemo(
+    () => vehicles.find((v) => v.id === selectedVehicleId) || null,
+    [vehicles, selectedVehicleId]
   );
 
-  const filteredStockItems = useMemo(() => {
-    if (!itemSearch.trim()) return stockItems.slice(0, 80);
-    const q = itemSearch.toLowerCase();
-    return stockItems
-      .filter(
-        (i) =>
-          (i.name || '').toLowerCase().includes(q) ||
-          (i.fullName || '').toLowerCase().includes(q) ||
-          (i.code || '').toLowerCase().includes(q)
-      )
-      .slice(0, 80);
-  }, [stockItems, itemSearch]);
+  const selectedWorkOrder = useMemo(
+    () => workOrders.find((w) => w.id === selectedWorkOrderId) || null,
+    [workOrders, selectedWorkOrderId]
+  );
 
-  const handleSelectStockItem = (id: string) => {
-    if (id === '__NONE__') {
-      setSelectedStockItemId('');
-      return;
-    }
-    setSelectedStockItemId(id);
-    const found = stockItems.find((i) => i.id === id);
-    if (found) {
-      setItemName(found.name || found.fullName || '');
-      setItemCode(found.code || '');
-      setUnit(found.unit || 'UN');
-      if ((found.currentQuantity ?? 0) < quantity) {
+  const handleSelectCatalogItem = (item: UnifiedCatalogItem | null) => {
+    setSelectedCatalogItem(item);
+    setItemDropdownOpen(false);
+    if (item) {
+      setItemName(item.name);
+      setItemCode(item.code || '');
+      setUnit(item.unit || 'UN');
+      setItemSearch(item.code ? `[${item.code}] ${item.name}` : item.name);
+      if (item.currentQuantity < quantity) {
         setDeductImmediately(false);
       }
+    } else {
+      setItemSearch('');
     }
   };
 
-  const handleWorkOrderChange = (woId: string) => {
-    if (woId === '__NONE__') {
+  const handleSelectWorkOrder = (wo: FleetWorkOrder | null) => {
+    setWoDropdownOpen(false);
+    if (!wo) {
       setSelectedWorkOrderId('');
+      setWoSearch('');
       return;
     }
-    setSelectedWorkOrderId(woId);
-    const wo = workOrders.find((w) => w.id === woId);
-    const woVehId = wo?.vehicle?.id || wo?.vehicleId;
+    setSelectedWorkOrderId(wo.id);
+    setWoSearch(`#${wo.osNumber || wo.id.slice(0, 8)} · ${wo.vehicle?.plate || (wo as any).vehiclePlate || 'N/D'}`);
+    const woVehId = wo.vehicle?.id || wo.vehicleId;
     if (woVehId) {
       setSelectedVehicleId(woVehId);
     }
   };
 
   const hasSufficientStock =
-    !selectedStockItem || (selectedStockItem.currentQuantity ?? 0) >= (Number(quantity) || 1);
+    !selectedCatalogItem || selectedCatalogItem.currentQuantity >= (Number(quantity) || 1);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -269,8 +534,8 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
       const isStandalone = !selectedWorkOrderId;
       const payload: CreateRequisitionPayload = {
         workOrderId: selectedWorkOrderId || undefined,
-        vehicleId: selectedVehicleId && selectedVehicleId !== '__NONE__' ? selectedVehicleId : undefined,
-        stockItemId: selectedStockItemId || undefined,
+        vehicleId: selectedVehicleId || undefined,
+        stockItemId: selectedCatalogItem?.stockItemId || undefined,
         batteryId: initialBattery?.id || undefined,
         itemName: itemName.trim(),
         itemCode: itemCode.trim() || undefined,
@@ -278,7 +543,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
         unit: unit.trim() || 'UN',
         urgency,
         justification: justification.trim(),
-        originDepartment: originDepartment || 'OPERATIONAL',
+        originDepartment: originDepartment.trim() || 'OPERATIONAL',
         standalone: isStandalone,
         deductStockImmediately: deductImmediately,
         receivedByName: receivedByName.trim() || undefined,
@@ -347,43 +612,113 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4 py-1">
-          {/* Seleção de item no estoque */}
-          <div className="space-y-2">
-            <Label className="text-xs text-gray-300 flex items-center gap-1.5">
-              <Package className="h-3.5 w-3.5 text-emerald-400" />
-              Item do Almoxarifado / Estoque {initialBattery ? '(Vínculo para baixa de saldo)' : '(Recomendado)'}
-            </Label>
+          {/* 1. ITEM DO ALMOXARIFADO / ESTOQUE (Combobox Inline Pesquisável no Banco) */}
+          <div className="space-y-1.5" ref={itemBoxRef}>
+            <div className="flex items-center justify-between">
+              <Label className="text-xs text-gray-300 flex items-center gap-1.5">
+                <Package className="h-3.5 w-3.5 text-emerald-400" />
+                Item do Almoxarifado / Estoque {initialBattery ? '(Vínculo para baixa de saldo)' : '(Buscar no banco)'}
+              </Label>
+              <span className="text-[11px] text-gray-400">
+                {loadingRefs ? 'Carregando...' : `${catalogItems.length} item(ns) no banco`}
+              </span>
+            </div>
+
             <div className="relative">
-              <Search className="h-3.5 w-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="h-3.5 w-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <Input
                 value={itemSearch}
-                onChange={(e) => setItemSearch(e.target.value)}
-                placeholder="Filtrar item cadastrado no estoque por nome ou código..."
-                className="pl-8 bg-seguranca-black border-gray-600 text-xs text-seguranca-lightgray h-8 mb-1.5"
+                onFocus={() => setItemDropdownOpen(true)}
+                onChange={(e) => {
+                  setItemSearch(e.target.value);
+                  setItemDropdownOpen(true);
+                  if (selectedCatalogItem) setSelectedCatalogItem(null);
+                }}
+                placeholder="Digite nome ou código do item (ex: abraçadeira, bateria, filtro) ou clique para listar..."
+                className="pl-8 pr-16 bg-seguranca-black border-gray-600 text-xs text-seguranca-lightgray h-9"
               />
-            </div>
-            <Select
-              value={selectedStockItemId || '__NONE__'}
-              onValueChange={handleSelectStockItem}
-              disabled={loadingRefs}
-            >
-              <SelectTrigger className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs">
-                <SelectValue placeholder="Selecione um item do almoxarifado ou digite livremente abaixo..." />
-              </SelectTrigger>
-              <SelectContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray max-h-60">
-                <SelectItem value="__NONE__" className="text-xs text-gray-400">
-                  — Digitar item manualmente / fora do catálogo —
-                </SelectItem>
-                {filteredStockItems.map((it) => (
-                  <SelectItem key={it.id} value={it.id} className="text-xs">
-                    {it.code ? `[${it.code}] ` : ''}
-                    {it.fullName || it.name} — Saldo: {it.currentQuantity ?? 0} {it.unit || 'UN'}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                {(loadingRefs || searchingServerItems) && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-seguranca-yellow" />
+                )}
+                {(itemSearch || selectedCatalogItem) && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCatalogItem(null)}
+                    className="p-0.5 text-gray-400 hover:text-white"
+                    title="Limpar seleção"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setItemDropdownOpen((v) => !v)}
+                  className="p-0.5 text-gray-400 hover:text-white"
+                  title="Mostrar lista"
+                >
+                  <ChevronDown className="h-4 w-4" />
+                </button>
+              </div>
 
-            {selectedStockItem && (
+              {itemDropdownOpen && (
+                <div className="absolute z-50 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-lg border border-gray-600 bg-seguranca-black shadow-2xl divide-y divide-gray-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCatalogItem(null);
+                      setItemDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs text-gray-400 hover:bg-gray-800/80 transition-colors"
+                  >
+                    — Digitar item manualmente / fora do catálogo —
+                  </button>
+                  {loadingRefs && filteredCatalogItems.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-xs text-gray-400 flex items-center justify-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-seguranca-yellow" />
+                      Buscando itens no banco de dados...
+                    </div>
+                  ) : filteredCatalogItems.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-xs text-gray-400">
+                      Nenhum item encontrado para &quot;{itemSearch}&quot;. Você pode digitar o nome manualmente abaixo.
+                    </div>
+                  ) : (
+                    filteredCatalogItems.map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        onClick={() => handleSelectCatalogItem(it)}
+                        className={`w-full text-left px-3 py-2 hover:bg-gray-800 transition-colors flex items-center justify-between gap-2 text-xs ${
+                          selectedCatalogItem?.id === it.id ? 'bg-emerald-950/50 text-emerald-200' : 'text-gray-200'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">
+                            {it.code && <span className="font-mono text-amber-300 mr-1.5">[{it.code}]</span>}
+                            {it.name}
+                          </div>
+                          {it.description && (
+                            <div className="text-[11px] text-gray-400 truncate">{it.description}</div>
+                          )}
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className={`shrink-0 text-[10px] ${
+                            it.currentQuantity > 0
+                              ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
+                              : 'border-amber-500/50 text-amber-300 bg-amber-500/10'
+                          }`}
+                        >
+                          Saldo: {it.currentQuantity} {it.unit}
+                        </Badge>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {selectedCatalogItem && (
               <div
                 className={`p-2.5 rounded-lg border text-xs flex items-center justify-between ${
                   hasSufficientStock
@@ -399,7 +734,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
                   )}
                   Saldo atual no almoxarifado:{' '}
                   <strong>
-                    {selectedStockItem.currentQuantity ?? 0} {selectedStockItem.unit || 'UN'}
+                    {selectedCatalogItem.currentQuantity} {selectedCatalogItem.unit}
                   </strong>
                 </span>
                 {!hasSufficientStock && (
@@ -409,14 +744,14 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             )}
           </div>
 
-          {/* Nome e Código */}
+          {/* 2. NOME E CÓDIGO */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
               <Label className="text-xs text-gray-300 mb-1 block">Nome do Item / Material *</Label>
               <Input
                 value={itemName}
                 onChange={(e) => setItemName(e.target.value)}
-                placeholder="Ex: Bateria Moura 150Ah, Filtro de Óleo, Lâmpada H7..."
+                placeholder="Ex: Bateria Moura 150Ah, Abraçadeira, Filtro de Óleo..."
                 className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-sm"
                 required
               />
@@ -432,7 +767,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             </div>
           </div>
 
-          {/* Quantidade, Unidade, Urgência */}
+          {/* 3. QUANTIDADE, UNIDADE E URGÊNCIA */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <Label className="text-xs text-gray-300 mb-1 block">Quantidade *</Label>
@@ -469,87 +804,269 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             </div>
           </div>
 
-          {/* Veículo e OS (ambos opcionais) */}
+          {/* 4. VEÍCULO DE DESTINO & ORDEM DE SERVIÇO (Comboboxes Inline do Banco) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs text-gray-300 mb-1 flex items-center gap-1.5">
-                <Truck className="h-3.5 w-3.5 text-blue-400" />
-                Veículo de Destino (Opcional)
-              </Label>
-              <Select
-                value={selectedVehicleId || '__NONE__'}
-                onValueChange={(v) => setSelectedVehicleId(v === '__NONE__' ? '' : v)}
-              >
-                <SelectTrigger className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs">
-                  <SelectValue placeholder="Sem veículo específico (uso geral)" />
-                </SelectTrigger>
-                <SelectContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray max-h-60">
-                  <SelectItem value="__NONE__" className="text-xs text-gray-400">
+            {/* Veículo de Destino */}
+            <div ref={vehicleBoxRef} className="relative">
+              <div className="flex items-center justify-between mb-1">
+                <Label className="text-xs text-gray-300 flex items-center gap-1.5">
+                  <Truck className="h-3.5 w-3.5 text-blue-400" />
+                  Veículo de Destino (Opcional)
+                </Label>
+                <span className="text-[10px] text-gray-400">{vehicles.length} veículo(s)</span>
+              </div>
+              <div className="relative">
+                <Input
+                  value={
+                    vehicleDropdownOpen
+                      ? vehicleSearch
+                      : selectedVehicle
+                      ? `${selectedVehicle.plate || selectedVehicle.placa} — ${selectedVehicle.brand || selectedVehicle.marca || ''} ${selectedVehicle.model || selectedVehicle.modelo || ''}`.trim()
+                      : ''
+                  }
+                  onFocus={() => {
+                    setVehicleSearch('');
+                    setVehicleDropdownOpen(true);
+                  }}
+                  onChange={(e) => {
+                    setVehicleSearch(e.target.value);
+                    setVehicleDropdownOpen(true);
+                  }}
+                  placeholder="— Sem veículo específico (clique p/ buscar placa) —"
+                  className="pr-12 bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9"
+                />
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                  {selectedVehicleId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedVehicleId('');
+                        setVehicleSearch('');
+                      }}
+                      className="p-0.5 text-gray-400 hover:text-white"
+                      title="Remover veículo"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setVehicleDropdownOpen((v) => !v)}
+                    className="p-0.5 text-gray-400 hover:text-white"
+                  >
+                    <ChevronDown className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {vehicleDropdownOpen && (
+                <div className="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-600 bg-seguranca-black shadow-2xl divide-y divide-gray-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedVehicleId('');
+                      setVehicleSearch('');
+                      setVehicleDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs text-gray-400 hover:bg-gray-800"
+                  >
                     — Sem veículo específico (Uso Geral / Oficina) —
-                  </SelectItem>
-                  {vehicles.map((v) => (
-                    <SelectItem key={v.id} value={v.id} className="text-xs">
-                      {v.plate || v.placa} — {v.brand || v.marca || ''} {v.model || v.modelo || ''}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  </button>
+                  {loadingRefs && filteredVehicles.length === 0 ? (
+                    <div className="px-3 py-3 text-center text-xs text-gray-400">Carregando veículos...</div>
+                  ) : filteredVehicles.length === 0 ? (
+                    <div className="px-3 py-3 text-center text-xs text-gray-400">Nenhum veículo encontrado</div>
+                  ) : (
+                    filteredVehicles.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVehicleId(v.id);
+                          setVehicleSearch('');
+                          setVehicleDropdownOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-2 text-xs hover:bg-gray-800 flex items-center justify-between gap-2 ${
+                          selectedVehicleId === v.id ? 'bg-blue-950/50 text-blue-200' : 'text-gray-200'
+                        }`}
+                      >
+                        <span className="truncate">
+                          <strong className="font-mono text-seguranca-yellow">{v.plate || v.placa}</strong>
+                          {(v.fleetNumber || v.prefixo) ? ` [Frota ${v.fleetNumber || v.prefixo}]` : ''}
+                          {' — '}
+                          {v.brand || v.marca || ''} {v.model || v.modelo || ''}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
 
+            {/* Ordem de Serviço (OS) */}
             {allowWorkOrderLink && (
-              <div>
-                <Label className="text-xs text-gray-300 mb-1 block">
-                  Ordem de Serviço / OS (Opcional — deixe vazio p/ Avulsa)
-                </Label>
-                <Select value={selectedWorkOrderId || '__NONE__'} onValueChange={handleWorkOrderChange}>
-                  <SelectTrigger className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs">
-                    <SelectValue placeholder="Requisição Avulsa (Sem OS)" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray max-h-60">
-                    <SelectItem value="__NONE__" className="text-xs text-amber-300 font-medium">
-                      ✦ Requisição Avulsa (Sem OS)
-                    </SelectItem>
-                    {workOrders.map((wo) => (
-                      <SelectItem key={wo.id} value={wo.id} className="text-xs">
-                        #{wo.osNumber || wo.id.slice(0, 8)} · {wo.vehicle?.plate || 'N/D'} — {wo.title || 'Manutenção'}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div ref={woBoxRef} className="relative">
+                <div className="flex items-center justify-between mb-1">
+                  <Label className="text-xs text-gray-300 flex items-center gap-1.5">
+                    <Wrench className="h-3.5 w-3.5 text-amber-400" />
+                    Ordem de Serviço / OS (Opcional)
+                  </Label>
+                  <span className="text-[10px] text-gray-400">{workOrders.length} OS(s)</span>
+                </div>
+                <div className="relative">
+                  <Input
+                    value={
+                      woDropdownOpen
+                        ? woSearch
+                        : selectedWorkOrder
+                        ? `#${selectedWorkOrder.osNumber || selectedWorkOrder.id.slice(0, 8)} · ${selectedWorkOrder.vehicle?.plate || (selectedWorkOrder as any).vehiclePlate || 'N/D'}`
+                        : ''
+                    }
+                    onFocus={() => {
+                      setWoSearch('');
+                      setWoDropdownOpen(true);
+                    }}
+                    onChange={(e) => {
+                      setWoSearch(e.target.value);
+                      setWoDropdownOpen(true);
+                    }}
+                    placeholder="✦ Requisição Avulsa (Sem OS) — clique p/ buscar OS"
+                    className="pr-12 bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9"
+                  />
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    {selectedWorkOrderId && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectWorkOrder(null)}
+                        className="p-0.5 text-gray-400 hover:text-white"
+                        title="Deixar como Requisição Avulsa"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setWoDropdownOpen((v) => !v)}
+                      className="p-0.5 text-gray-400 hover:text-white"
+                    >
+                      <ChevronDown className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {woDropdownOpen && (
+                  <div className="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-600 bg-seguranca-black shadow-2xl divide-y divide-gray-800">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectWorkOrder(null)}
+                      className="w-full text-left px-3 py-2 text-xs text-emerald-300 font-medium hover:bg-gray-800"
+                    >
+                      ✦ Requisição Avulsa (Sem Ordem de Serviço)
+                    </button>
+                    {loadingRefs && filteredWorkOrders.length === 0 ? (
+                      <div className="px-3 py-3 text-center text-xs text-gray-400">Carregando OSs...</div>
+                    ) : filteredWorkOrders.length === 0 ? (
+                      <div className="px-3 py-3 text-center text-xs text-gray-400">Nenhuma OS encontrada</div>
+                    ) : (
+                      filteredWorkOrders.map((wo) => (
+                        <button
+                          key={wo.id}
+                          type="button"
+                          onClick={() => handleSelectWorkOrder(wo)}
+                          className={`w-full text-left px-3 py-2 text-xs hover:bg-gray-800 ${
+                            selectedWorkOrderId === wo.id ? 'bg-amber-950/50 text-amber-200' : 'text-gray-200'
+                          }`}
+                        >
+                          <div className="font-mono font-semibold text-amber-300">
+                            #{wo.osNumber || wo.id.slice(0, 8)} · {wo.vehicle?.plate || (wo as any).vehiclePlate || 'Sem placa'}
+                          </div>
+                          <div className="text-[11px] text-gray-400 truncate">
+                            {wo.title || (wo as any).description || 'Manutenção'} {wo.status ? `(${wo.status})` : ''}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Departamento & Justificativa */}
+          {/* 5. DEPARTAMENTO SOLICITANTE (Do Banco de Dados) & RETIRADO POR */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs text-gray-300 mb-1 flex items-center gap-1.5">
-                <Building2 className="h-3.5 w-3.5 text-gray-400" />
-                Departamento Solicitante
-              </Label>
-              <Select value={originDepartment} onValueChange={setOriginDepartment}>
-                <SelectTrigger className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="bg-seguranca-graphite border-gray-600 text-seguranca-lightgray">
-                  <SelectItem value="OPERATIONAL">⚙️ Operacional / Manutenção</SelectItem>
-                  <SelectItem value="STOCK">📦 Estoque / Almoxarifado</SelectItem>
-                  <SelectItem value="FROTA">🚌 Gestão de Frota</SelectItem>
-                  <SelectItem value="RH_DP">👥 RH / Administrativo</SelectItem>
-                </SelectContent>
-              </Select>
+            <div ref={deptBoxRef} className="relative">
+              <div className="flex items-center justify-between mb-1">
+                <Label className="text-xs text-gray-300 flex items-center gap-1.5">
+                  <Building2 className="h-3.5 w-3.5 text-gray-400" />
+                  Departamento Solicitante
+                </Label>
+                <span className="text-[10px] text-gray-400">{departments.length} dept(s)</span>
+              </div>
+              <div className="relative">
+                <Input
+                  value={deptDropdownOpen ? deptSearch : originDepartment}
+                  onFocus={() => {
+                    setDeptSearch('');
+                    setDeptDropdownOpen(true);
+                  }}
+                  onChange={(e) => {
+                    setDeptSearch(e.target.value);
+                    setOriginDepartment(e.target.value);
+                    setDeptDropdownOpen(true);
+                  }}
+                  placeholder="Selecione ou busque o departamento..."
+                  className="pr-8 bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9"
+                />
+                <button
+                  type="button"
+                  onClick={() => setDeptDropdownOpen((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-gray-400 hover:text-white"
+                >
+                  <ChevronDown className="h-4 w-4" />
+                </button>
+              </div>
+
+              {deptDropdownOpen && (
+                <div className="absolute z-50 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-lg border border-gray-600 bg-seguranca-black shadow-2xl divide-y divide-gray-800">
+                  {filteredDepartments.length === 0 ? (
+                    <div className="px-3 py-3 text-center text-xs text-gray-400">Nenhum departamento encontrado</div>
+                  ) : (
+                    filteredDepartments.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => {
+                          setOriginDepartment(d.name);
+                          setDeptSearch('');
+                          setDeptDropdownOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-2 text-xs hover:bg-gray-800 ${
+                          originDepartment === d.name ? 'bg-seguranca-yellow/15 text-seguranca-yellow font-semibold' : 'text-gray-200'
+                        }`}
+                      >
+                        <div>{d.name}</div>
+                        {d.description && (
+                          <div className="text-[10px] text-gray-400 truncate">{d.description}</div>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
+
             <div>
               <Label className="text-xs text-gray-300 mb-1 block">Retirado / Recebido por</Label>
               <Input
                 value={receivedByName}
                 onChange={(e) => setReceivedByName(e.target.value)}
                 placeholder="Nome de quem retirou o item"
-                className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs"
+                className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9"
               />
             </div>
           </div>
 
+          {/* 6. JUSTIFICATIVA */}
           <div>
             <Label className="text-xs text-gray-300 mb-1 block">Justificativa / Motivo da Requisição *</Label>
             <Textarea
@@ -561,7 +1078,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             />
           </div>
 
-          {/* Toggle de baixa imediata no estoque */}
+          {/* 7. TOGGLE DE BAIXA IMEDIATA NO ESTOQUE */}
           <div className="p-3 rounded-lg bg-emerald-950/30 border border-emerald-700/40 space-y-2">
             <div className="flex items-center justify-between gap-3">
               <div>

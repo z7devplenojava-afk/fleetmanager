@@ -13,6 +13,7 @@ interface LogoProps {
 }
 
 import { resolveCompanyLogoUrl, resolveCompanyIconUrl, getStoredCompanyBranding } from '@/utils/logoUtils';
+import { useTransparentLogo } from '@/hooks/useTransparentLogo';
 import { getFluxbusLogoSrc, FLUXBUS_LOGO_LIGHT, FLUXBUS_LOGO_DARK } from '@/lib/brandAssets';
 export { resolveCompanyLogoUrl };
 
@@ -73,6 +74,7 @@ const Logo: React.FC<LogoProps> = ({
     (user as any)?.company?.iconUrl;
 
   const resolvedLogoUrl = resolveCompanyLogoUrl(rawCompanyLogo);
+  const { src: cleanResolvedLogoUrl } = useTransparentLogo(resolvedLogoUrl);
 
   // Hook useEffect SEMPRE no topo para cumprir estritamente as Rules of Hooks
   useEffect(() => {
@@ -117,21 +119,24 @@ const Logo: React.FC<LogoProps> = ({
 
   const activeLogoUrl = (isLightMode && isSilvestre)
     ? (showText ? '/images/sao-silvestre-logo-light.png?v=clean3' : '/images/sao-silvestre-icon.png?v=clean3')
-    : (resolvedLogoUrl
-      ? `${resolvedLogoUrl}${resolvedLogoUrl.includes('?') ? '&' : '?'}v=clean3`
+    : (cleanResolvedLogoUrl
+      ? (cleanResolvedLogoUrl.startsWith('data:')
+        ? cleanResolvedLogoUrl
+        : `${cleanResolvedLogoUrl}${cleanResolvedLogoUrl.includes('?') ? '&' : '?'}v=clean3`)
       : isSilvestre
         ? (showText ? '/images/sao-silvestre-logo.png?v=clean3' : '/images/sao-silvestre-icon.png?v=clean3')
         : null);
 
   // Se houver logo configurada para a empresa terceira:
   if (activeLogoUrl && !imgError) {
+    const isProcessedTransparent = activeLogoUrl.startsWith('data:');
     return (
       <div className={`flex items-center select-none ${className}`}>
         <img
           src={activeLogoUrl}
           alt={companyName || 'Empresa'}
           onError={() => setImgError(true)}
-          className={`${heightClasses[size]} w-auto ${maxWidthClasses[size]} object-contain drop-shadow-sm hover:scale-[1.02] transition-all duration-300 shrink-0 bg-transparent ${isLightMode ? 'mix-blend-multiply dark:mix-blend-normal' : ''}`}
+          className={`${heightClasses[size]} w-auto ${maxWidthClasses[size]} object-contain drop-shadow-sm hover:scale-[1.02] transition-all duration-300 shrink-0 bg-transparent ${isLightMode && !isProcessedTransparent ? 'mix-blend-multiply dark:mix-blend-normal' : ''}`}
         />
       </div>
     );

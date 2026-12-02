@@ -80,24 +80,26 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID>, JpaSp
         @Query("SELECT e.id FROM Employee e")
         List<UUID> findAllIds();
 
-        // Buscar dados básicos COM relacionamentos de cargo, unidade, empresa, workPost e department
-        @Query(value = "SELECT e.id, e.name, e.document, e.birth_date, e.registration_number, e.hire_date, e.termination_date, e.status, e.notes, e.address, e.phone, e.email, e.cnh_number, e.ctps, e.cbo, e.pis, e.salario, e.created_at, e.updated_at, p.name as position_name, u.name as unit_name, c.sigla as company_sigla, e.user_id, wp.name as work_post_name, d.name as department_name, e.cin_numero, e.telefone_contato, e.horario_trabalho, e.marital_status, e.sexo "
+        // Buscar dados básicos COM relacionamentos de cargo, unidade, empresa, workPost, department e roles do usuário
+        @Query(value = "SELECT e.id, e.name, e.document, e.birth_date, e.registration_number, e.hire_date, e.termination_date, e.status, e.notes, e.address, e.phone, e.email, e.cnh_number, e.ctps, e.cbo, e.pis, e.salario, e.created_at, e.updated_at, p.name as position_name, u.name as unit_name, c.sigla as company_sigla, e.user_id, wp.name as work_post_name, d.name as department_name, e.cin_numero, e.telefone_contato, e.horario_trabalho, e.marital_status, e.sexo, p.description as position_description, p.cbo as position_cbo, e.company_id as company_id, (SELECT STRING_AGG(r.name, ',') FROM user_roles ur JOIN roles r ON ur.role_id = r.id WHERE ur.user_id = e.user_id) as user_roles, usr.position as user_position "
                         + "FROM employees e "
                         + "LEFT JOIN positions p ON e.position_id = p.id "
                         + "LEFT JOIN units u ON e.unit_id = u.id "
                         + "LEFT JOIN companies c ON e.company_id = c.id "
                         + "LEFT JOIN work_posts wp ON e.work_post_id = wp.id "
                         + "LEFT JOIN departments d ON e.department_id = d.id "
+                        + "LEFT JOIN users usr ON e.user_id = usr.id "
                         + "WHERE e.company_id = :companyId", nativeQuery = true)
         List<Object[]> findBasicDataByCompanyId(@Param("companyId") UUID companyId);
 
-        @Query(value = "SELECT e.id, e.name, e.document, e.birth_date, e.registration_number, e.hire_date, e.termination_date, e.status, e.notes, e.address, e.phone, e.email, e.cnh_number, e.ctps, e.cbo, e.pis, e.salario, e.created_at, e.updated_at, p.name as position_name, u.name as unit_name, c.sigla as company_sigla, e.user_id, wp.name as work_post_name, d.name as department_name, e.cin_numero, e.telefone_contato, e.horario_trabalho, e.marital_status, e.sexo "
+        @Query(value = "SELECT e.id, e.name, e.document, e.birth_date, e.registration_number, e.hire_date, e.termination_date, e.status, e.notes, e.address, e.phone, e.email, e.cnh_number, e.ctps, e.cbo, e.pis, e.salario, e.created_at, e.updated_at, p.name as position_name, u.name as unit_name, c.sigla as company_sigla, e.user_id, wp.name as work_post_name, d.name as department_name, e.cin_numero, e.telefone_contato, e.horario_trabalho, e.marital_status, e.sexo, p.description as position_description, p.cbo as position_cbo, e.company_id as company_id, (SELECT STRING_AGG(r.name, ',') FROM user_roles ur JOIN roles r ON ur.role_id = r.id WHERE ur.user_id = e.user_id) as user_roles, usr.position as user_position "
                         + "FROM employees e "
                         + "LEFT JOIN positions p ON e.position_id = p.id "
                         + "LEFT JOIN units u ON e.unit_id = u.id "
                         + "LEFT JOIN companies c ON e.company_id = c.id "
                         + "LEFT JOIN work_posts wp ON e.work_post_id = wp.id "
-                        + "LEFT JOIN departments d ON e.department_id = d.id", nativeQuery = true)
+                        + "LEFT JOIN departments d ON e.department_id = d.id "
+                        + "LEFT JOIN users usr ON e.user_id = usr.id", nativeQuery = true)
         List<Object[]> findBasicDataGlobal();
 
         default List<Object[]> findBasicDataScoped(UUID companyId) {
@@ -112,13 +114,14 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID>, JpaSp
         }
 
         // Buscar dados básicos por termo de busca
-        @Query(value = "SELECT e.id, e.name, e.document, e.birth_date, e.registration_number, e.hire_date, e.termination_date, e.status, e.notes, e.address, e.phone, e.email, e.cnh_number, e.ctps, e.cbo, e.pis, e.salario, e.created_at, e.updated_at, p.name as position_name, u.name as unit_name, c.sigla as company_sigla, e.user_id, wp.name as work_post_name, d.name as department_name, e.cin_numero, e.telefone_contato, e.horario_trabalho, e.marital_status, e.sexo "
+        @Query(value = "SELECT e.id, e.name, e.document, e.birth_date, e.registration_number, e.hire_date, e.termination_date, e.status, e.notes, e.address, e.phone, e.email, e.cnh_number, e.ctps, e.cbo, e.pis, e.salario, e.created_at, e.updated_at, p.name as position_name, u.name as unit_name, c.sigla as company_sigla, e.user_id, wp.name as work_post_name, d.name as department_name, e.cin_numero, e.telefone_contato, e.horario_trabalho, e.marital_status, e.sexo, p.description as position_description, p.cbo as position_cbo, e.company_id as company_id, (SELECT STRING_AGG(r.name, ',') FROM user_roles ur JOIN roles r ON ur.role_id = r.id WHERE ur.user_id = e.user_id) as user_roles, usr.position as user_position "
                         + "FROM employees e "
                         + "LEFT JOIN positions p ON e.position_id = p.id "
                         + "LEFT JOIN units u ON e.unit_id = u.id "
                         + "LEFT JOIN companies c ON e.company_id = c.id "
                         + "LEFT JOIN work_posts wp ON e.work_post_id = wp.id "
                         + "LEFT JOIN departments d ON e.department_id = d.id "
+                        + "LEFT JOIN users usr ON e.user_id = usr.id "
                         + "WHERE ("
                         + "   UPPER(e.name) LIKE UPPER(CONCAT('%', :searchTerm, '%')) "
                         + "   OR UPPER(COALESCE(e.document, '')) LIKE UPPER(CONCAT('%', :searchTerm, '%')) "
@@ -131,13 +134,14 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID>, JpaSp
         List<Object[]> findBasicDataBySearchTermAndCompanyId(@Param("searchTerm") String searchTerm,
                         @Param("companyId") UUID companyId);
 
-        @Query(value = "SELECT e.id, e.name, e.document, e.birth_date, e.registration_number, e.hire_date, e.termination_date, e.status, e.notes, e.address, e.phone, e.email, e.cnh_number, e.ctps, e.cbo, e.pis, e.salario, e.created_at, e.updated_at, p.name as position_name, u.name as unit_name, c.sigla as company_sigla, e.user_id, wp.name as work_post_name, d.name as department_name, e.cin_numero, e.telefone_contato, e.horario_trabalho, e.marital_status, e.sexo "
+        @Query(value = "SELECT e.id, e.name, e.document, e.birth_date, e.registration_number, e.hire_date, e.termination_date, e.status, e.notes, e.address, e.phone, e.email, e.cnh_number, e.ctps, e.cbo, e.pis, e.salario, e.created_at, e.updated_at, p.name as position_name, u.name as unit_name, c.sigla as company_sigla, e.user_id, wp.name as work_post_name, d.name as department_name, e.cin_numero, e.telefone_contato, e.horario_trabalho, e.marital_status, e.sexo, p.description as position_description, p.cbo as position_cbo, e.company_id as company_id, (SELECT STRING_AGG(r.name, ',') FROM user_roles ur JOIN roles r ON ur.role_id = r.id WHERE ur.user_id = e.user_id) as user_roles, usr.position as user_position "
                         + "FROM employees e "
                         + "LEFT JOIN positions p ON e.position_id = p.id "
                         + "LEFT JOIN units u ON e.unit_id = u.id "
                         + "LEFT JOIN companies c ON e.company_id = c.id "
                         + "LEFT JOIN work_posts wp ON e.work_post_id = wp.id "
                         + "LEFT JOIN departments d ON e.department_id = d.id "
+                        + "LEFT JOIN users usr ON e.user_id = usr.id "
                         + "WHERE ("
                         + "   UPPER(e.name) LIKE UPPER(CONCAT('%', :searchTerm, '%')) "
                         + "   OR UPPER(COALESCE(e.document, '')) LIKE UPPER(CONCAT('%', :searchTerm, '%')) "

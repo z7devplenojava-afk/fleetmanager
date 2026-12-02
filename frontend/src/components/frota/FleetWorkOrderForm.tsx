@@ -28,6 +28,7 @@ import fleetService from '@/services/fleetService';
 import { clientService } from '@/services/clientService';
 import { departmentService } from '@/services/departmentService';
 import { employeeService } from '@/services/employeeService';
+import { userService } from '@/services/userService';
 import { workPostService, WorkPost } from '@/services/workPostService';
 import { garageService, Garage } from '@/services/garageService';
 import { stockService } from '@/services/stockService';
@@ -96,19 +97,20 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
 
     // Isolamento por tenant: todos os combos da OS devem mostrar apenas registros
     // da empresa do usuário logado (ex.: WG para o wagner.silva).
-    const currentCompanyId = String(user?.companyId || empresa?.id || '');
+    const currentCompanyId = String(user?.companyId || empresa?.id || '').trim();
     const belongsToCurrentCompany = React.useCallback((item: any): boolean => {
         if (!currentCompanyId || currentCompanyId === 'none') return true;
+        const normCurrent = currentCompanyId.toLowerCase();
         const ids = [
             item?.companyId,
             item?.company?.id,
             item?.empresa?.id,
             item?.fkCompanyId,
             item?.client?.companyId,
-        ].map(v => (v == null ? '' : String(v)));
+        ].map(v => (v == null ? '' : String(v).trim().toLowerCase()));
         // Registros sem vínculo explícito (catálogos globais) não são ocultados.
         if (ids.every(v => !v)) return true;
-        return ids.includes(currentCompanyId);
+        return ids.includes(normCurrent);
     }, [currentCompanyId]);
 
     // Aba padrão: Motorista usa sempre modo simplificado; oficina/gestor inicia no Formulário Completo
@@ -376,7 +378,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             [departmentsRaw, belongsToCurrentCompany]);
 
         const { data: employeesRaw = [] } = useQuery({
-            queryKey: ['employees'],
+            queryKey: ['employees', currentCompanyId || 'all'],
             queryFn: () => employeeService.getAllEmployees(),
             staleTime: 60_000,
             refetchOnWindowFocus: false,
@@ -385,6 +387,25 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
         const employees = React.useMemo(() =>
             (Array.isArray(employeesRaw) ? employeesRaw : []).filter(belongsToCurrentCompany),
             [employeesRaw, belongsToCurrentCompany]);
+
+        // Usuários com perfil MECANICO / AUXILIAR_MECANICO (complementa funcionários caso não tenham cargo preenchido ou vínculo em employees)
+        const { data: usersRaw = [] } = useQuery({
+            queryKey: ['users-for-work-order', currentCompanyId || 'all'],
+            queryFn: async () => {
+                try {
+                    const list = await userService.getAllUsers();
+                    return Array.isArray(list) ? list : [];
+                } catch {
+                    return [];
+                }
+            },
+            staleTime: 60_000,
+            refetchOnWindowFocus: false,
+            enabled: isOpen,
+        });
+        const companyUsers = React.useMemo(() =>
+            (Array.isArray(usersRaw) ? usersRaw : []).filter((u: any) => u?.active !== false && belongsToCurrentCompany(u)),
+            [usersRaw, belongsToCurrentCompany]);
 
         const { data: garagesForOSRaw = [] } = useQuery<Garage[]>({
             queryKey: ['garages-for-os'],
@@ -467,32 +488,165 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             return matching.length > 0 ? matching : allWorkPosts;
         }, [isOpen, allWorkPosts, formData.clientId]);
 
-        // Lista de Mecânicos e Auxiliares Mecânicos (Apenas cargo de Mecânico ou Auxiliar de Mecânico)
+        // Lista de Mecânicos e Auxiliares de Mecânico (por cargo/função, CBO ou perfil de usuário MECANICO / AUXILIAR_MECANICO)
         const mechanicsList = React.useMemo(() => {
-            if (!isOpen || !employees || employees.length === 0) return [];
+            if (!isOpen) return [];
             const normalize = (s: string) =>
-                s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                s ? s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() : '';
 
-            const isMechanicOrAssistant = (e: any) => {
-                // Analisa estritamente o CARGO e FUNÇÃO do colaborador (não utiliza departamento geral)
-                const pos = normalize([
+            const extractRoleStrings = (item: any): string[] => {
+                const raw: string[] = [];
+                if (typeof item?.role === 'string') raw.push(item.role);
+                if (Array.isArray(item?.roles)) {
+                    item.roles.forEach((r: any) => raw.push(typeof r === 'string' ? r : (r?.name || '')));
+                }
+                if (Array.isArray(item?.userRoles)) {
+                    item.userRoles.forEach((r: any) => raw.push(typeof r === 'string' ? r : (r?.name || '')));
+                }
+                if (Array.isArray(item?.user?.roles)) {
+                    item.user.roles.forEach((r: any) => raw.push(typeof r === 'string' ? r : (r?.name || '')));
+                }
+                return raw.filter(Boolean);
+            };
+
+            const isMechanicTextOrCbo = (posText: string, cboRaw?: string): boolean => {
+                const cboDigits = String(cboRaw || '').replace(/\D/g, '');
+                if (
+                    cboDigits.startsWith('9144') || // Mecânicos de veículos automotores / diesel / freios / suspensão
+                    cboDigits.startsWith('9113') || // Mecânicos de manutenção de máquinas
+                    cboDigits.startsWith('9141') ||
+                    cboDigits.startsWith('9142') ||
+                    cboDigits.startsWith('9143') ||
+                    cboDigits.startsWith('9153')    // Lubrificador / Auxiliar de mecânico / Ajudante de oficina
+                ) {
+                    return true;
+                }
+
+                const pos = normalize(posText);
+                if (!pos) return false;
+
+                // Mecânico / Mecânica / abreviações (mec, mec., aux mec, aux. mec, mecan) e variantes com acento corrompido
+                const hasMec =
+                    pos.includes('mecanic') ||
+                    pos.includes('mecan') ||
+                    /mec.{0,3}nic/.test(pos) ||
+                    /(^|[\s/.-])mec(\.|[\s/.-]|$)/.test(pos);
+                if (hasMec) return true;
+
+                // Auxiliar / Ajudante / Meio Oficial / Aprendiz especificamente de oficina ou manutenção
+                const isAuxOrHelper =
+                    pos.includes('auxiliar') ||
+                    /(^|[\s/.-])aux(\.|[\s/.-]|$)/.test(pos) ||
+                    pos.includes('ajudante') ||
+                    pos.includes('meio oficial') ||
+                    pos.includes('meio-oficial') ||
+                    pos.includes('aprendiz');
+
+                const isWorkshopMaint =
+                    pos.includes('oficina') ||
+                    pos.includes('manutenc') ||
+                    pos.includes('manut.') ||
+                    /(^|[\s/.-])manut(\.|[\s/.-]|$)/.test(pos);
+
+                return isAuxOrHelper && isWorkshopMaint;
+            };
+
+            const hasMechanicRole = (item: any): boolean => {
+                const rolesNorm = normalize(extractRoleStrings(item).join(' '));
+                if (!rolesNorm) return false;
+                return (
+                    rolesNorm.includes('mecanico') ||
+                    rolesNorm.includes('auxiliar_mecanico') ||
+                    rolesNorm.includes('aux_mecanico')
+                );
+            };
+
+            // Índice de usuários vinculados para enriquecer funcionários que não tiveram roles trazidas no payload
+            const userById = new Map<string, any>();
+            const userByEmployeeId = new Map<string, any>();
+            companyUsers.forEach((u: any) => {
+                if (u?.id) userById.set(String(u.id).toLowerCase(), u);
+                if (u?.employeeId) userByEmployeeId.set(String(u.employeeId).toLowerCase(), u);
+            });
+
+            const matched: any[] = [];
+            const seenIds = new Set<string>();
+            const seenUserIds = new Set<string>();
+            const seenNames = new Set<string>();
+
+            const addIfUnique = (entry: any) => {
+                const idKey = entry?.id ? String(entry.id).toLowerCase() : '';
+                const uIdKey = entry?.userId ? String(entry.userId).toLowerCase() : '';
+                const nameKey = normalize(String(entry?.name || entry?.fullName || '').trim());
+                if (!nameKey) return;
+                if ((idKey && seenIds.has(idKey)) || (uIdKey && seenUserIds.has(uIdKey)) || seenNames.has(nameKey)) {
+                    return;
+                }
+                if (idKey) seenIds.add(idKey);
+                if (uIdKey) seenUserIds.add(uIdKey);
+                seenNames.add(nameKey);
+                matched.push(entry);
+            };
+
+            (employees || []).forEach((e: any) => {
+                const linkedUser =
+                    (e?.userId ? userById.get(String(e.userId).toLowerCase()) : undefined) ||
+                    (e?.user?.id ? userById.get(String(e.user.id).toLowerCase()) : undefined) ||
+                    (e?.id ? userByEmployeeId.get(String(e.id).toLowerCase()) : undefined);
+
+                const posParts = [
                     e.positionDescription,
+                    e.positionName,
                     e.position?.name,
                     e.position?.description,
                     typeof e.position === 'string' ? e.position : '',
+                    e.jobInfo?.position,
+                    e.jobInfo?.function,
+                    e.userPosition,
+                    linkedUser?.position,
                     e.cargo,
                     e.funcao,
+                    e.functionName,
                     e.jobTitle,
-                    e.cbo,
-                ].filter(Boolean).join(' '));
+                ].filter(Boolean).join(' ');
 
-                // ESTRITAMENTE: cargo de Mecânico ou Auxiliar de Mecânico
-                const hasMec = pos.includes('mecanic') || pos.includes('mec.');
-                return hasMec;
-            };
+                const cboVal = e.cbo || e.position?.cbo || '';
+                const isMecByPos = isMechanicTextOrCbo(posParts, cboVal);
+                const isMecByRole = hasMechanicRole(e) || (linkedUser ? hasMechanicRole(linkedUser) : false);
 
-            return employees.filter(isMechanicOrAssistant);
-        }, [isOpen, employees]);
+                if (isMecByPos || isMecByRole) {
+                    const mergedRoles = [
+                        ...extractRoleStrings(e),
+                        ...(linkedUser ? extractRoleStrings(linkedUser) : []),
+                    ];
+                    addIfUnique({
+                        ...e,
+                        userRoles: mergedRoles.length > 0 ? Array.from(new Set(mergedRoles)) : e.userRoles,
+                        positionDescription: e.positionDescription || e.position?.name || e.userPosition || linkedUser?.position || '',
+                    });
+                }
+            });
+
+            // Complementa com usuários ativos cujo perfil é MECANICO / AUXILIAR_MECANICO ou cujo cargo seja mecânico/auxiliar
+            companyUsers.forEach((u: any) => {
+                const isMecUser = hasMechanicRole(u) || isMechanicTextOrCbo(String(u?.position || ''), '');
+                if (!isMecUser) return;
+                const rolesNorm = normalize(extractRoleStrings(u).join(' '));
+                const isAuxRole = rolesNorm.includes('auxiliar_mecanico') || rolesNorm.includes('aux_mecanico');
+                addIfUnique({
+                    id: u.employeeId || u.id,
+                    userId: u.id,
+                    name: u.employeeName || u.name || u.username,
+                    cpf: u.cpf,
+                    registrationNumber: u.employeeCode,
+                    positionDescription: u.position || (isAuxRole ? 'Auxiliar de Mecânico' : 'Mecânico'),
+                    userRoles: extractRoleStrings(u),
+                    companyId: u.companyId,
+                });
+            });
+
+            return matched;
+        }, [isOpen, employees, companyUsers]);
 
         // Opções pesquisáveis com autocomplete
         const vehicleOptions = React.useMemo<SearchableOption[]>(() => {
@@ -540,10 +694,20 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 })
                 .map((emp: any) => {
                     const empName = emp.name || emp.fullName || 'Colaborador';
-                    const pos = emp.positionDescription || emp.position?.name || emp.cargo || emp.funcao || '';
-                    const posNorm = normalizeRoleText(pos);
+                    const pos = emp.positionDescription || emp.positionName || emp.position?.name || emp.userPosition || emp.cargo || emp.funcao || '';
+                    const rolesText = Array.isArray(emp.userRoles)
+                        ? emp.userRoles.join(' ')
+                        : (typeof emp.role === 'string' ? emp.role : '');
+                    const posNorm = normalizeRoleText(`${pos} ${rolesText}`);
 
-                    const isAux = posNorm.includes('auxiliar') || posNorm.includes('aux') || posNorm.includes('ajudante') || posNorm.includes('meio oficial');
+                    const isAux =
+                        posNorm.includes('auxiliar') ||
+                        /(^|[\s/.-])aux(\.|[\s/.-]|$)/.test(posNorm) ||
+                        posNorm.includes('ajudante') ||
+                        posNorm.includes('meio oficial') ||
+                        posNorm.includes('meio-oficial') ||
+                        posNorm.includes('aprendiz') ||
+                        posNorm.includes('auxiliar_mecanico');
                     const isEletric = posNorm.includes('eletric');
 
                     let badge = 'Mecânico';
@@ -560,7 +724,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     return {
                         value: emp.id,
                         label: empName,
-                        subtitle: pos || undefined,
+                        subtitle: pos || badge,
                         badge,
                         badgeColor,
                         keywords: [
@@ -2749,7 +2913,6 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
 
                                     {!isDriverUser ? (
                                         <div className="pt-1">
-                                            <span className="text-[11px] text-gray-400 block mb-1.5 uppercase font-medium">Mecânico / Responsável da Oficina (Opcional)</span>
                                             <span className="text-[11px] text-gray-400 block mb-1.5 uppercase font-medium">Mecânico / Auxiliar Mecânico (Opcional)</span>
                                             <SearchableSelect
                                                 value={formData.mechanicId || ''}

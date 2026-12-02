@@ -51,9 +51,14 @@ export interface Employee {
   cnhExpirationDate?: string;
   positionDescription?: string;
   role?: string;
-  position?: { id: string; name?: string; description?: string };
-  unit?: { id: string; name?: string };
-  department?: { id: string; name?: string };
+  userId?: string;
+  userRoles?: string[];
+  userPosition?: string;
+  companyId?: string;
+  position?: { id?: string; name?: string; description?: string; cbo?: string };
+  unit?: { id?: string; name?: string };
+  department?: { id?: string; name?: string };
+  user?: { id?: string; roles?: string[] };
   dependents?: Array<{
     id?: string;
     name: string;
@@ -80,10 +85,33 @@ export interface SimpleEmployee {
   document?: string;
 }
 
-// Cache de alta performance e deduplicação de requisições em voo
-let employeesCache: { data: Employee[]; timestamp: number } | null = null;
-let employeesInFlight: Promise<Employee[]> | null = null;
+// Cache de alta performance e deduplicação de requisições em voo (escopado por empresa/usuário)
+let employeesCache: { data: Employee[]; timestamp: number; scopeKey: string } | null = null;
+let employeesInFlight: { promise: Promise<Employee[]>; scopeKey: string } | null = null;
 const EMPLOYEES_CACHE_TTL_MS = 60 * 1000; // 60 segundos de retenção em memória
+
+function getEmployeesCacheScopeKey(): string {
+  try {
+    const selectedCompany = localStorage.getItem('selectedCompanyId') || localStorage.getItem('companyId') || '';
+    const empresaRaw = localStorage.getItem('empresa') || '';
+    const userRaw = localStorage.getItem('user') || '';
+    let empresaId = '';
+    let userCompanyId = '';
+    let userId = '';
+    if (empresaRaw) {
+      const parsed = JSON.parse(empresaRaw);
+      empresaId = parsed?.id ? String(parsed.id) : '';
+    }
+    if (userRaw) {
+      const parsed = JSON.parse(userRaw);
+      userCompanyId = parsed?.companyId ? String(parsed.companyId) : '';
+      userId = parsed?.id ? String(parsed.id) : '';
+    }
+    return `${selectedCompany}|${empresaId}|${userCompanyId}|${userId}`;
+  } catch {
+    return 'default';
+  }
+}
 
 export const employeeService = {
   /**
@@ -97,31 +125,45 @@ export const employeeService = {
         return response.data || [];
       }
 
-      // Reutiliza requisição idêntica já em andamento (evita requisições concorrentes duplicadas)
-      if (employeesInFlight) {
-        return employeesInFlight;
+      const scopeKey = getEmployeesCacheScopeKey();
+
+      // Reutiliza requisição idêntica já em andamento para o mesmo tenant/usuário
+      if (employeesInFlight && employeesInFlight.scopeKey === scopeKey) {
+        return employeesInFlight.promise;
       }
 
-      // Retorna do cache em memória se ainda for válido
-      if (!forceRefresh && employeesCache && Date.now() - employeesCache.timestamp < EMPLOYEES_CACHE_TTL_MS) {
+      // Retorna do cache em memória se ainda for válido, do mesmo escopo e não vazio
+      if (
+        !forceRefresh &&
+        employeesCache &&
+        employeesCache.scopeKey === scopeKey &&
+        employeesCache.data.length > 0 &&
+        Date.now() - employeesCache.timestamp < EMPLOYEES_CACHE_TTL_MS
+      ) {
         return employeesCache.data;
       }
 
-      employeesInFlight = (async () => {
+      const promise = (async () => {
         try {
           const response = await api.get('/api/employees');
           const list: Employee[] = Array.isArray(response.data) ? response.data : (response.data?.content || []);
-          employeesCache = { data: list, timestamp: Date.now() };
+          if (list.length > 0) {
+            employeesCache = { data: list, timestamp: Date.now(), scopeKey };
+          }
           return list;
         } finally {
-          employeesInFlight = null;
+          if (employeesInFlight?.promise === promise) {
+            employeesInFlight = null;
+          }
         }
       })();
 
-      return employeesInFlight;
+      employeesInFlight = { promise, scopeKey };
+      return promise;
     } catch (error) {
       console.warn('Erro ao buscar funcionários:', (error as any)?.message || error);
-      if (employeesCache?.data) {
+      const scopeKey = getEmployeesCacheScopeKey();
+      if (employeesCache?.scopeKey === scopeKey && employeesCache.data.length > 0) {
         return employeesCache.data;
       }
       return [];

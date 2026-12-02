@@ -363,15 +363,61 @@ public class EmployeeController {
                     simple.put("birthDate", emp.getBirthDate());
                     simple.put("createdAt", emp.getCreatedAt());
                     simple.put("updatedAt", emp.getUpdatedAt());
+                    simple.put("cbo", emp.getCbo());
+                    if (emp.getCompanyId() != null) {
+                        simple.put("companyId", emp.getCompanyId());
+                    }
                     if (emp.getPosition() != null) {
-                        simple.put("position", java.util.Map.of("id", emp.getPosition().getId(), "name", emp.getPosition().getName()));
+                        java.util.Map<String, Object> posMap = new java.util.HashMap<>();
+                        posMap.put("id", emp.getPosition().getId());
+                        posMap.put("name", emp.getPosition().getName());
+                        if (emp.getPosition().getDescription() != null) {
+                            posMap.put("description", emp.getPosition().getDescription());
+                        }
+                        if (emp.getPosition().getCbo() != null) {
+                            posMap.put("cbo", emp.getPosition().getCbo());
+                            if (emp.getCbo() == null) {
+                                simple.put("cbo", emp.getPosition().getCbo());
+                            }
+                        }
+                        simple.put("position", posMap);
                         simple.put("positionDescription", emp.getPosition().getName());
                     }
                     if (emp.getUnit() != null) {
                         simple.put("unit", java.util.Map.of("id", emp.getUnit().getId(), "name", emp.getUnit().getName()));
                     }
                     if (emp.getCompany() != null) {
-                        simple.put("company", java.util.Map.of("id", emp.getCompany().getId(), "sigla", emp.getCompany().getSigla()));
+                        java.util.Map<String, Object> compMap = new java.util.HashMap<>();
+                        compMap.put("id", emp.getCompany().getId());
+                        if (emp.getCompany().getSigla() != null) {
+                            compMap.put("sigla", emp.getCompany().getSigla());
+                        }
+                        simple.put("company", compMap);
+                        simple.put("companyId", emp.getCompany().getId());
+                    }
+                    try {
+                        if (emp.getUser() != null) {
+                            java.util.Map<String, Object> usrMap = new java.util.HashMap<>();
+                            usrMap.put("id", emp.getUser().getId());
+                            if (emp.getUser().getPosition() != null && !emp.getUser().getPosition().isBlank()) {
+                                simple.put("userPosition", emp.getUser().getPosition());
+                                if (simple.get("positionDescription") == null) {
+                                    simple.put("positionDescription", emp.getUser().getPosition());
+                                }
+                            }
+                            if (emp.getUser().getRoles() != null && !emp.getUser().getRoles().isEmpty()) {
+                                List<String> roleNames = emp.getUser().getRoles().stream()
+                                        .filter(r -> r != null && r.getName() != null)
+                                        .map(r -> r.getName())
+                                        .collect(Collectors.toList());
+                                usrMap.put("roles", roleNames);
+                                simple.put("userRoles", roleNames);
+                                simple.put("role", String.join(",", roleNames));
+                            }
+                            simple.put("userId", emp.getUser().getId());
+                            simple.put("user", usrMap);
+                        }
+                    } catch (Exception ignored) {
                     }
                     fallbackResult.add(simple);
                 }
@@ -424,11 +470,32 @@ public class EmployeeController {
                     employee.put("updatedAt", row[18]);
                     
                     // Adicionar position e unit (novas colunas da query)
+                    java.util.Map<String, Object> positionMap = null;
                     if (row.length > 19 && row[19] != null) {
-                        java.util.Map<String, Object> position = new java.util.HashMap<>();
-                        position.put("name", row[19]); // position_name
-                        employee.put("position", position);
+                        positionMap = new java.util.HashMap<>();
+                        positionMap.put("name", row[19]); // position_name
+                        employee.put("position", positionMap);
                         employee.put("positionDescription", row[19]);
+                    }
+                    if (row.length > 30 && row[30] != null) {
+                        if (positionMap == null) {
+                            positionMap = new java.util.HashMap<>();
+                            employee.put("position", positionMap);
+                        }
+                        positionMap.put("description", row[30]);
+                        if (employee.get("positionDescription") == null) {
+                            employee.put("positionDescription", row[30]);
+                        }
+                    }
+                    if (row.length > 31 && row[31] != null) {
+                        if (positionMap == null) {
+                            positionMap = new java.util.HashMap<>();
+                            employee.put("position", positionMap);
+                        }
+                        positionMap.put("cbo", row[31]);
+                        if (employee.get("cbo") == null || employee.get("cbo").toString().isBlank()) {
+                            employee.put("cbo", row[31]);
+                        }
                     }
                     
                     if (row.length > 20 && row[20] != null) {
@@ -437,17 +504,52 @@ public class EmployeeController {
                         employee.put("unit", unit);
                     }
                     
-                    // Adicionar company (sigla) se existir (index 21)
+                    // Adicionar company (sigla e id) se existir (index 21 e 32)
+                    java.util.Map<String, Object> companyMap = null;
                     if (row.length > 21 && row[21] != null) {
-                        java.util.Map<String, Object> company = new java.util.HashMap<>();
-                        company.put("sigla", row[21]); // company_sigla
-                        employee.put("company", company);
+                        companyMap = new java.util.HashMap<>();
+                        companyMap.put("sigla", row[21]); // company_sigla
+                        employee.put("company", companyMap);
+                    }
+                    if (row.length > 32 && row[32] != null) {
+                        employee.put("companyId", row[32]);
+                        if (companyMap == null) {
+                            companyMap = new java.util.HashMap<>();
+                            employee.put("company", companyMap);
+                        }
+                        companyMap.put("id", row[32]);
                     }
                     
-                    // Adicionar userId se existir (index 22)
+                    // Adicionar userId, roles do usuário e cargo do usuário se existirem (index 22, 33, 34)
+                    java.util.Map<String, Object> userMap = null;
                     if (row.length > 22 && row[22] != null) {
                         employee.put("userId", row[22]);
-                        employee.put("user", java.util.Map.of("id", row[22]));
+                        userMap = new java.util.HashMap<>();
+                        userMap.put("id", row[22]);
+                        employee.put("user", userMap);
+                    }
+                    if (row.length > 33 && row[33] != null) {
+                        String rolesCsv = row[33].toString().trim();
+                        if (!rolesCsv.isEmpty()) {
+                            List<String> rolesList = java.util.Arrays.stream(rolesCsv.split(","))
+                                    .map(String::trim)
+                                    .filter(s -> !s.isEmpty())
+                                    .collect(Collectors.toList());
+                            employee.put("userRoles", rolesList);
+                            employee.put("role", rolesCsv);
+                            if (userMap != null) {
+                                userMap.put("roles", rolesList);
+                            }
+                        }
+                    }
+                    if (row.length > 34 && row[34] != null) {
+                        String usrPos = row[34].toString().trim();
+                        if (!usrPos.isEmpty()) {
+                            employee.put("userPosition", usrPos);
+                            if (employee.get("positionDescription") == null || employee.get("positionDescription").toString().isBlank()) {
+                                employee.put("positionDescription", usrPos);
+                            }
+                        }
                     }
                     
                     // Adicionar workPost se existir (index 23)
