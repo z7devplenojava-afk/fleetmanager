@@ -98,7 +98,9 @@ public class VehicleCrlvImportService {
                 if (!cleanPlateStr.isEmpty()) {
                     existing = existingMap.get(cleanPlateStr);
                     if (existing == null) {
-                        existing = vehicleRepository.findByPlateGlobal(cleanPlateStr).orElse(null);
+                        // Busca somente dentro da empresa atual (inclui soft-deleted),
+                        // nunca em outra empresa — a placa pode se repetir entre tenants.
+                        existing = vehicleRepository.findByPlateRawScoped(cleanPlateStr, currentCompanyId).orElse(null);
                         if (existing != null) {
                             existingMap.put(cleanPlateStr, existing);
                         }
@@ -235,7 +237,7 @@ public class VehicleCrlvImportService {
                     // ============================================================
                     // VEÍCULO NÃO EXISTE: Cria diretamente conforme solicitado
                     // ============================================================
-                    Optional<Vehicle> globalExisting = vehicleRepository.findByPlateGlobal(cleanPlateStr);
+                    Optional<Vehicle> globalExisting = vehicleRepository.findByPlateRawScoped(cleanPlateStr, currentCompanyId);
                     if (globalExisting.isPresent()) {
                         Vehicle recovered = globalExisting.get();
                         existingMap.put(cleanPlateStr, recovered);

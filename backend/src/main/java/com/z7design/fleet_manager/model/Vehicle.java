@@ -32,7 +32,13 @@ public class Vehicle implements TenantAware {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(nullable = false, unique = true)
+    /**
+     * Placa do veículo. A unicidade é POR EMPRESA (company_id), não global,
+     * para permitir que empresas distintas tenham veículos com a mesma placa.
+     * O índice único por empresa é criado pela migration
+     * V4738__vehicles_plate_unique_per_company.sql.
+     */
+    @Column(nullable = false)
     private String plate;
 
     @Column(name = "fleet_number")

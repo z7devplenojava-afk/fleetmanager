@@ -92,10 +92,7 @@ public class VehicleService {
         if (tenantId != null) {
             vehicle = vehicleRepository.findByPlateAndCompanyId(plate, tenantId);
         } else if (tenantSecurityValidator.isSuperAdmin()) {
-            vehicle = vehicleRepository.findByPlate(plate);
-            if (vehicle.isEmpty()) {
-                vehicle = vehicleRepository.findByPlateRaw(plate);
-            }
+            vehicle = vehicleRepository.findByPlateGlobal(plate);
         }
         return vehicle.map(VehicleDTO::fromEntity);
     }
@@ -146,12 +143,17 @@ public class VehicleService {
     public VehicleDTO createVehicle(VehicleDTO vehicleDTO) {
         log.debug("Criando novo veÃ­culo: {}", vehicleDTO.getPlate());
         try {
-            // Validar se a placa jÃ¡ existe
-            if (vehicleRepository.existsByPlate(vehicleDTO.getPlate())) {
+            // Validar se a placa já existe NA MESMA EMPRESA (unicidade por tenant).
+            // Para usuários comuns o payload é ignorado: vale SEMPRE a empresa do JWT.
+            UUID companyId = tenantSecurityValidator.getEffectiveCompanyId(vehicleDTO.getCompanyId());
+            if (companyId != null && vehicleDTO.getPlate() != null
+                    && vehicleRepository.existsActiveByPlateAndCompanyId(vehicleDTO.getPlate(), companyId)) {
                 throw new RuntimeException("JÃ¡ existe um veÃ­culo com a placa: " + vehicleDTO.getPlate());
             }
             
             Vehicle vehicle = vehicleDTO.toEntity();
+            // Garante a empresa efetiva (JWT para usuários comuns, nunca a do payload)
+            vehicle.setCompanyId(companyId);
             // Bloqueia cadastro direto em garagem lotada
             if (vehicle.getGarageId() != null) {
                 garageRepository.findById(vehicle.getGarageId())
@@ -174,9 +176,13 @@ public class VehicleService {
                     .orElseThrow(() -> new RuntimeException("Veículo não encontrado com ID: " + id));
             tenantSecurityValidator.validateTenantAccess(existingVehicle.getCompanyId());
             
-            // Validar se a placa já existe em outro veículo
-            if (!existingVehicle.getPlate().equals(vehicleDTO.getPlate()) && 
-                vehicleRepository.existsByPlate(vehicleDTO.getPlate())) {
+            // Validar se a placa já existe em outro veículo da MESMA empresa
+            UUID plateCompanyId = existingVehicle.getCompanyId() != null
+                    ? existingVehicle.getCompanyId()
+                    : vehicleDTO.getCompanyId();
+            if (plateCompanyId != null
+                    && !normalizePlate(existingVehicle.getPlate()).equals(normalizePlate(vehicleDTO.getPlate()))
+                    && vehicleRepository.existsActiveByPlateAndCompanyId(vehicleDTO.getPlate(), plateCompanyId)) {
                 throw new RuntimeException("Já existe um veículo com a placa: " + vehicleDTO.getPlate());
             }
             
@@ -724,8 +730,8 @@ public class VehicleService {
     @Transactional(readOnly = true)
     public VehicleQRCodeDTO getVehicleQRCodeDataByPlate(String plate) {
         String cleanPlate = plate != null ? plate.replaceAll("[^a-zA-Z0-9]", "").toUpperCase() : "";
-        Vehicle vehicle = vehicleRepository.findByPlate(cleanPlate)
-                .or(() -> vehicleRepository.findByPlateRaw(cleanPlate))
+        Vehicle vehicle = vehicleRepository.findByPlateRaw(cleanPlate)
+                .or(() -> vehicleRepository.findByPlateGlobal(cleanPlate))
                 .orElseThrow(() -> new RuntimeException("Veículo não encontrado com placa: " + plate));
         return getVehicleQRCodeData(vehicle.getId());
     }
@@ -751,6 +757,11 @@ public class VehicleService {
             log.error("Erro ao gerar imagem QRCode para veículo {}: ", id, e);
             throw new RuntimeException("Erro ao gerar imagem QR Code do veículo: " + e.getMessage(), e);
         }
+    }
+
+    /** Normaliza a placa para comparação (remove separadores e aplica caixa alta). */
+    private static String normalizePlate(String plate) {
+        return plate == null ? "" : plate.replaceAll("[^A-Za-z0-9]", "").toUpperCase();
     }
 }
 

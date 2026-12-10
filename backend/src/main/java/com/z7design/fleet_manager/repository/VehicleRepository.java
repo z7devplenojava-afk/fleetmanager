@@ -72,7 +72,18 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
     @Query("SELECT v FROM Vehicle v WHERE v.deletedAt IS NULL AND v.companyId = :companyId AND (v.plate LIKE %:searchTerm% OR v.fleetNumber LIKE %:searchTerm% OR v.model LIKE %:searchTerm% OR v.brand LIKE %:searchTerm%)")
     List<Vehicle> findBySearchTermAndCompanyId(@Param("searchTerm") String searchTerm, @Param("companyId") UUID companyId);
 
-    boolean existsByPlate(String plate);
+    /**
+     * Verifica se já existe um veículo ATIVO com a placa informada na empresa
+     * indicada. A comparação normaliza hífens, espaços e caixa, e ignora
+     * registros excluídos (soft delete).
+     *
+     * Importante: a unicidade de placa é por empresa, nunca global.
+     */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM vehicles " +
+            "WHERE UPPER(REPLACE(REPLACE(plate, '-', ''), ' ', '')) = UPPER(REPLACE(REPLACE(:plate, '-', ''), ' ', '')) " +
+            "AND company_id = CAST(:companyId AS uuid) " +
+            "AND deleted_at IS NULL)", nativeQuery = true)
+    boolean existsActiveByPlateAndCompanyId(@Param("plate") String plate, @Param("companyId") UUID companyId);
 
     List<Vehicle> findByVehicleType(Vehicle.VehicleType vehicleType);
 

@@ -24,6 +24,7 @@ public class FrotaController {
 
     private final VehicleRepository vehicleRepository;
     private final com.z7design.fleet_manager.service.VehicleService vehicleService;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
 
     @GetMapping("/vehicles")
     public ResponseEntity<List<VehicleDTO>> getAllVehicles() {
@@ -115,10 +116,21 @@ public class FrotaController {
                 return ResponseEntity.badRequest().body(Map.of("error", "Ano Ã© obrigatÃ³rio"));
             }
 
-            // Verificar se a placa jÃ¡ existe
-            if (vehicleRepository.existsByPlate(plate)) {
-                System.err.println("[DEBUG] FrotaController.createVehicle() - Placa jÃ¡ existe: " + plate);
-                return ResponseEntity.badRequest().body(Map.of("error", "Placa jÃ¡ cadastrada"));
+            // Verificar se a placa já existe NA MESMA EMPRESA (unicidade por tenant)
+            UUID requestedCompanyId = null;
+            if (vehicleData.get("companyId") != null && !vehicleData.get("companyId").toString().isBlank()) {
+                try {
+                    requestedCompanyId = UUID.fromString(vehicleData.get("companyId").toString());
+                } catch (IllegalArgumentException e) {
+                    System.err.println("[DEBUG] FrotaController.createVehicle() - UUID de empresa inválido: "
+                            + vehicleData.get("companyId"));
+                }
+            }
+            UUID effectiveCompanyId = tenantSecurityValidator.getEffectiveCompanyId(requestedCompanyId);
+            if (effectiveCompanyId != null
+                    && vehicleRepository.existsActiveByPlateAndCompanyId(plate, effectiveCompanyId)) {
+                System.err.println("[DEBUG] FrotaController.createVehicle() - Placa já existe: " + plate);
+                return ResponseEntity.badRequest().body(Map.of("error", "Placa já cadastrada"));
             }
 
             // Criar objeto Vehicle
@@ -221,15 +233,9 @@ public class FrotaController {
                 }
             }
 
-            if (vehicleData.get("companyId") != null) {
-                try {
-                    String compIdStr = vehicleData.get("companyId").toString();
-                    if (!compIdStr.isEmpty()) {
-                        vehicle.setCompanyId(UUID.fromString(compIdStr));
-                    }
-                } catch (IllegalArgumentException e) {
-                    System.err.println("[DEBUG] UUID de empresa invÃ¡lido: " + vehicleData.get("companyId"));
-                }
+            // Empresa efetiva: JWT para usuários comuns; payload apenas para SUPER_ADMIN
+            if (effectiveCompanyId != null) {
+                vehicle.setCompanyId(effectiveCompanyId);
             }
 
             if (vehicleData.get("workPostId") != null) {
@@ -610,10 +616,12 @@ public class FrotaController {
             // Atualizar apenas os campos fornecidos
             if (vehicleData.get("plate") != null) {
                 String plate = vehicleData.get("plate").toString().toUpperCase().trim();
-                if (!plate.isEmpty() && !plate.equals(vehicle.getPlate())) {
-                    // Verificar se a nova placa jÃ¡ existe (exceto para o prÃ³prio veÃ­culo)
-                    if (vehicleRepository.existsByPlate(plate) && !vehicle.getPlate().equals(plate)) {
-                        return ResponseEntity.badRequest().body(Map.of("error", "Placa jÃ¡ cadastrada"));
+                if (!plate.isEmpty() && !normalizePlate(plate).equals(normalizePlate(vehicle.getPlate()))) {
+                    // Verificar se a nova placa já existe na MESMA empresa
+                    UUID plateCompanyId = vehicle.getCompanyId();
+                    if (plateCompanyId != null
+                            && vehicleRepository.existsActiveByPlateAndCompanyId(plate, plateCompanyId)) {
+                        return ResponseEntity.badRequest().body(Map.of("error", "Placa já cadastrada"));
                     }
                     vehicle.setPlate(plate);
                 }
@@ -1286,5 +1294,10 @@ public class FrotaController {
             }
         }
         return null;
+    }
+
+    /** Normaliza a placa para comparação (remove separadores e aplica caixa alta). */
+    private static String normalizePlate(String plate) {
+        return plate == null ? "" : plate.replaceAll("[^A-Za-z0-9]", "").toUpperCase();
     }
 }

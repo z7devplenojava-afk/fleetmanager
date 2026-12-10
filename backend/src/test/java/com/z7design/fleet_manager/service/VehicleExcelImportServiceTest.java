@@ -4,6 +4,7 @@ import com.z7design.fleet_manager.dto.ImportResultDto;
 import com.z7design.fleet_manager.model.Vehicle;
 import com.z7design.fleet_manager.model.Vehicle.VehicleType;
 import com.z7design.fleet_manager.repository.VehicleRepository;
+import com.z7design.fleet_manager.security.TenantSecurityValidator;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,12 +41,15 @@ class VehicleExcelImportServiceTest {
     @Mock
     private UserCompanyResolver userCompanyResolver;
 
+    @Mock
+    private TenantSecurityValidator tenantSecurityValidator;
+
     @InjectMocks
     private VehicleExcelImportService importService;
 
     @BeforeEach
     void setUp() {
-        when(userCompanyResolver.resolveCurrentCompanyId()).thenReturn(null);
+        lenient().when(userCompanyResolver.resolveCurrentCompanyId()).thenReturn(null);
         when(vehicleRepository.findAll()).thenReturn(Collections.emptyList());
         lenient().when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
     }
