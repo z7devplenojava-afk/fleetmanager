@@ -206,6 +206,18 @@ const Login = () => {
         return;
       }
 
+      // Conta inativa/desativada pelo Administrador: não é senha errada
+      if (errorCode === 'USER_INACTIVE') {
+        const inactiveMsg = err?.response?.data?.message || 'Sua conta está inativa. Procure o Administrador do sistema para reativá-la.';
+        toast({
+          title: 'Conta Inativa',
+          description: inactiveMsg,
+          variant: 'destructive',
+        });
+        setError(inactiveMsg);
+        return;
+      }
+
       // Usuário bloqueado pelo Administrador: mensagem específica orientando procurar o Admin do sistema
       const blockMessage = err?.response?.data?.message;
       const isBlocked = err?.response?.data?.code === 'USER_BLOCKED' || (blockMessage && blockMessage.toLowerCase().includes('bloqueado'));

@@ -182,6 +182,19 @@ public class AuthenticationServiceImpl implements AuthenticationService {
                 }
             }
 
+            // Conta bloqueada/inativa: interromper ANTES de validar a senha.
+            // Sem esta checagem o DaoAuthenticationProvider lança uma exceção
+            // genérica e o usuário recebe "usuário ou senha inválidos", mascarando
+            // o real motivo (conta inativa/bloqueada).
+            if (user.getStatus() == UserStatus.BLOCKED) {
+                throw new org.springframework.security.authentication.LockedException(
+                        "Seu acesso está bloqueado. Procure o Administrador do sistema para mais informações.");
+            }
+            if (user.getStatus() == UserStatus.INACTIVE || !user.isActive()) {
+                throw new org.springframework.security.authentication.DisabledException(
+                        "Sua conta está inativa. Procure o Administrador do sistema para reativá-la.");
+            }
+
             // Usar o username canônico do User no authenticationManager
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(user.getUsername(), request.getPassword()));

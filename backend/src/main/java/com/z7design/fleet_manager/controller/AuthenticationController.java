@@ -119,6 +119,20 @@ public class AuthenticationController {
                                 "message", "Usuário não cadastrado no sistema. Por favor, solicite o seu cadastro ao setor de Recursos Humanos (RH).",
                                 "code", "USER_NOT_REGISTERED"));
             }
+            // Conta inativa/desativada (status INACTIVE ou active=false):
+            // devolve 403 com código específico para o frontend orientar o usuário,
+            // em vez do 401 genérico de "usuário ou senha inválidos".
+            if (e instanceof org.springframework.security.authentication.DisabledException
+                    || (errorMessage != null && (errorMessage.toLowerCase().contains("inativa")
+                            || errorMessage.toLowerCase().contains("desativada")))) {
+                log.warn("🚫 Tentativa de login de conta inativa: {}", username);
+                return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                        .body(Map.of(
+                                "error", "Forbidden",
+                                "message", "Sua conta está inativa. Procure o Administrador do sistema para reativá-la.",
+                                "code", "USER_INACTIVE"));
+            }
+
             // ExceÃ§Ãµes de autenticaÃ§Ã£o devem retornar 401, nÃ£o 500
             log.warn("âŒ Tentativa de login falhou para usuÃ¡rio {}: {}", username, e.getMessage());
 
@@ -131,7 +145,7 @@ public class AuthenticationController {
             }
 
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("error", "Unauthorized", "message", "Invalid username or password."));
+                    .body(Map.of("error", "Unauthorized", "message", "Usuário ou senha inválidos."));
         } catch (Exception e) {
             // Log detalhado do erro
             log.error("ðŸ’¥ ERRO ao processar login para usuÃ¡rio {}: {}", username, e.getMessage(), e);

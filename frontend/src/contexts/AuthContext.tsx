@@ -609,7 +609,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       // Propagar erros tratados especificamente pelo formulário de Login
       const respCode = error?.response?.data?.code;
-      if (respCode === 'NO_COMPANY_LINKED' || respCode === 'FIRST_ACCESS_REQUIRED' || respCode === 'USER_NOT_REGISTERED' || respCode === 'USER_BLOCKED' || error?.response?.status === 404) {
+      if (respCode === 'NO_COMPANY_LINKED' || respCode === 'FIRST_ACCESS_REQUIRED' || respCode === 'USER_NOT_REGISTERED' || respCode === 'USER_BLOCKED' || respCode === 'USER_INACTIVE' || error?.response?.status === 404) {
         throw error;
       }
 
