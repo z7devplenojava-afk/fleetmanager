@@ -100,11 +100,30 @@ BEGIN
     -- 2) Adota para a WEG os veículos órfãos (company_id NULL) que são da frota
     --    WGTURIMOS (não toca em registros de outras empresas).
     -- -------------------------------------------------------------------------
+    --    Protegido contra o índice único (empresa + placa): adota apenas UM órfão
+    --    por placa (o mais recente) e somente se a WEG ainda não tiver essa placa
+    --    ativa. Sem isso, órfãos duplicados quebravam a migration e o backend
+    --    do CI não subia.
     UPDATE vehicles v
        SET company_id = v_weg,
            updated_at = NOW()
-     WHERE v.company_id IS NULL
-       AND v.deleted_at IS NULL
+     WHERE v.id IN (
+            SELECT DISTINCT ON (UPPER(REGEXP_REPLACE(o.plate, '[^A-Za-z0-9]', '', 'g'))) o.id
+              FROM vehicles o
+             WHERE o.company_id IS NULL
+               AND o.deleted_at IS NULL
+               AND o.plate IS NOT NULL
+             ORDER BY UPPER(REGEXP_REPLACE(o.plate, '[^A-Za-z0-9]', '', 'g')),
+                      o.updated_at DESC NULLS LAST, o.created_at DESC NULLS LAST
+       )
+       AND NOT EXISTS (
+            SELECT 1
+              FROM vehicles w
+             WHERE w.company_id = v_weg
+               AND w.deleted_at IS NULL
+               AND UPPER(REPLACE(REPLACE(w.plate, '-', ''), ' ', '')) =
+                   UPPER(REPLACE(REPLACE(v.plate, '-', ''), ' ', ''))
+       )
        AND UPPER(REGEXP_REPLACE(v.plate, '[^A-Za-z0-9]', '', 'g')) IN (
             'QUA3506', 'TCM2C57', 'SYK3J06', 'KVD4465', 'EJZ8G58',
             'HMV4G17', 'GYS3750', 'OPF1408', 'PYG8043', 'OQH0241',
