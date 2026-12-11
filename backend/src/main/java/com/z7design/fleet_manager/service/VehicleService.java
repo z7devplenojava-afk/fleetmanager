@@ -50,16 +50,21 @@ public class VehicleService {
     private final UserCompanyResolver userCompanyResolver;
     
     @Transactional(readOnly = true)
-    public List<VehicleDTO> getAllVehicles() {
+    public List<VehicleDTO> getAllVehicles(String searchTerm) {
         log.debug("Buscando todos os veículos");
         try {
             UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
             if (tenantId == null) {
                 tenantId = userCompanyResolver.resolveCurrentCompanyId();
             }
+            String finalSearchTerm = (searchTerm != null && !searchTerm.trim().isEmpty()) ? searchTerm.trim() : null;
             List<Vehicle> vehicles;
             if (tenantId != null) {
-                vehicles = vehicleRepository.findByCompanyId(tenantId);
+                if (finalSearchTerm != null) {
+                    vehicles = vehicleRepository.findBySearchTermAndCompanyId(finalSearchTerm, tenantId);
+                } else {
+                    vehicles = vehicleRepository.findByCompanyId(tenantId);
+                }
             } else {
                 vehicles = java.util.Collections.emptyList();
             }

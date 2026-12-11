@@ -27,9 +27,9 @@ public class FrotaController {
     private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
 
     @GetMapping("/vehicles")
-    public ResponseEntity<List<VehicleDTO>> getAllVehicles() {
+    public ResponseEntity<List<VehicleDTO>> getAllVehicles(@RequestParam(name = "search", required = false, defaultValue = "") String searchTerm) {
         try {
-            return ResponseEntity.ok(vehicleService.getAllVehicles());
+            return ResponseEntity.ok(vehicleService.getAllVehicles(searchTerm));
         } catch (Exception e) {
             System.err.println("[DEBUG] FrotaController.getAllVehicles() - Erro geral: " + e.getMessage());
             return ResponseEntity.ok(List.of());

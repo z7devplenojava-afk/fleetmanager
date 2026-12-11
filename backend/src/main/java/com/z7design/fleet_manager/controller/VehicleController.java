@@ -23,7 +23,7 @@ import com.z7design.fleet_manager.service.VehicleExcelImportService;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
-@RequestMapping({"/api/vehicles", "/api/frota/vehicles"})
+@RequestMapping("/api/vehicles")
 @RequiredArgsConstructor
 @Tag(name = "Veículos", description = "API para gerenciamento de veículos da frota")
 public class VehicleController {
@@ -42,10 +42,10 @@ public class VehicleController {
             @ApiResponse(responseCode = "403", description = "Acesso negado"),
             @ApiResponse(responseCode = "500", description = "Erro interno do servidor")
     })
-    public ResponseEntity<List<VehicleDTO>> getAllVehicles() {
+    public ResponseEntity<List<VehicleDTO>> getAllVehicles(@RequestParam(name = "search", required = false, defaultValue = "") String searchTerm) {
         log.debug("Buscando todos os veÃ­culos");
         try {
-            List<VehicleDTO> vehicles = vehicleService.getAllVehicles();
+            List<VehicleDTO> vehicles = vehicleService.getAllVehicles(searchTerm);
             log.debug("Retornando {} veÃ­culos", vehicles.size());
             return ResponseEntity.ok(vehicles);
         } catch (Exception e) {

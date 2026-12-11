@@ -235,7 +235,8 @@ const VeiculosTable: React.FC<VeiculosTableProps> = ({ veiculos, searchTerm, veh
       const placa = (veiculo.placa || '').toLowerCase();
       const marca = (veiculo.marca || '').toLowerCase();
       const modelo = (veiculo.modelo || '').toLowerCase();
-      const matchesSearch = !term || placa.includes(term) || marca.includes(term) || modelo.includes(term);
+      const frota = String(veiculo.fleetNumber || veiculo.prefixo || '').toLowerCase();
+      const matchesSearch = !term || placa.includes(term) || marca.includes(term) || modelo.includes(term) || frota.includes(term);
       const matchesType = !vehicleTypeFilter || vehicleTypeFilter === 'ALL' || veiculo.vehicleType === vehicleTypeFilter;
       const matchesAlert = !maintenanceAlertFilter || maintenanceAlertFilter === 'ALL'
         || getMaintenanceAlert(veiculo.id)?.alertLevel === maintenanceAlertFilter;

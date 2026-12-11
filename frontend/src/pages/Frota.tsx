@@ -488,12 +488,9 @@ const Frota: React.FC = () => {
   const veiculosFiltrados = React.useMemo(() => {
     if (!Array.isArray(vehicles)) return [];
     return vehicles.filter(v => {
-      const temId = v && v.id;
-      const temPlate = v && v.plate;
-      const temModel = v && v.model;
-      const temBrand = v && v.brand;
-
-      return temId && temPlate && temModel && temBrand;
+      // Só exige identificação mínima: veículos importados podem vir sem
+      // modelo/marca preenchidos e ainda assim devem aparecer na listagem.
+      return !!(v && v.id && v.plate);
     });
   }, [vehicles]);
 
