@@ -269,7 +269,11 @@ class FleetService {
                 localStorage.removeItem(key);
                 this.vehiclesCache = null;
               } else {
-                this.vehiclesCache = { data: parsed, timestamp: Date.now() };
+                // Mantém os dados para pintura instantânea, mas NÃO marca como fresco:
+                // o primeiro getVehicles() após abrir o app deve sempre buscar no
+                // servidor (senão uma lista vazia antiga ficaria "presa" por 60s a
+                // cada reload).
+                this.vehiclesCache = { data: parsed, timestamp: 0 };
               }
             }
           }
