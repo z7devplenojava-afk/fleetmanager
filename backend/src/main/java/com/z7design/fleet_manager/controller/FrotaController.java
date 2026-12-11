@@ -611,6 +611,10 @@ public class FrotaController {
             Vehicle vehicle = vehicleRepository.findById(id)
                     .orElseThrow(() -> new ResourceNotFoundException("VeÃ­culo nÃ£o encontrado com ID: " + id));
 
+            // Isolamento multi-tenant: usuários comuns só editam veículos da
+            // própria empresa. SUPER_ADMIN continua com acesso global.
+            tenantSecurityValidator.validateTenantAccess(vehicle.getCompanyId());
+
             System.out.println("[DEBUG] FrotaController.updateVehicle() - VeÃ­culo encontrado: " + vehicle.getPlate());
 
             // Atualizar apenas os campos fornecidos
@@ -739,11 +743,10 @@ public class FrotaController {
             if (vehicleData.get("companyId") != null) {
                 try {
                     String compIdStr = vehicleData.get("companyId").toString();
-                    if (!compIdStr.isEmpty()) {
-                        vehicle.setCompanyId(UUID.fromString(compIdStr));
-                    } else {
-                        vehicle.setCompanyId(null);
-                    }
+                    UUID requestedCompanyId = compIdStr.isEmpty() ? null : UUID.fromString(compIdStr);
+                    // Usuários comuns nunca mudam o vínculo de empresa: vale sempre
+                    // a empresa do JWT. A troca só é permitida para SUPER_ADMIN.
+                    vehicle.setCompanyId(tenantSecurityValidator.getEffectiveCompanyId(requestedCompanyId));
                 } catch (IllegalArgumentException e) {
                     System.err.println("[DEBUG] UUID de empresa invÃ¡lido: " + vehicleData.get("companyId"));
                 }
@@ -990,6 +993,9 @@ public class FrotaController {
                         "vehicleId", updatedVehicle.getId().toString()));
             }
 
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            System.err.println("[DEBUG] FrotaController.updateVehicle() - Acesso negado: " + e.getMessage());
+            return ResponseEntity.status(403).body(Map.of("error", e.getMessage()));
         } catch (ResourceNotFoundException e) {
             System.err.println("[DEBUG] FrotaController.updateVehicle() - VeÃ­culo nÃ£o encontrado: " + e.getMessage());
             return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
