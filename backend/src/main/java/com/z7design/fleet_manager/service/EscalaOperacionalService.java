@@ -57,6 +57,7 @@ public class EscalaOperacionalService {
     private final VehicleRepository vehicleRepository;
     private final DriverRepository driverRepository;
     private final LineTimeSlotService lineTimeSlotService;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
 
     @Transactional(readOnly = true)
     public List<EscalaOperacionalDTO> findAll(LocalDate date) {
@@ -211,8 +212,10 @@ public class EscalaOperacionalService {
     // ---------------------------------------------------------------
 
     private EscalaOperacional getEntity(UUID id) {
-        return escalaRepository.findById(id)
+        EscalaOperacional entity = escalaRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Escala nao encontrada com ID: " + id));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
+        return entity;
     }
 
     /** Resolve as referencias (linha, veiculo, motorista, horario) vindas do payload. */
@@ -222,18 +225,21 @@ public class EscalaOperacionalService {
             Route route = routeRepository.findById(payload.getRoute().getId())
                     .orElseThrow(() -> new IllegalArgumentException(
                             "Linha nao encontrada com ID: " + payload.getRoute().getId()));
+            tenantSecurityValidator.validateResourceTenant(route.getCompanyId());
             entity.setRoute(route);
         }
         if (payload.getVehicle() != null && payload.getVehicle().getId() != null) {
             Vehicle vehicle = vehicleRepository.findById(payload.getVehicle().getId())
                     .orElseThrow(() -> new IllegalArgumentException(
                             "Veiculo nao encontrado com ID: " + payload.getVehicle().getId()));
+            tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
             entity.setVehicle(vehicle);
         }
         if (payload.getDriver() != null && payload.getDriver().getId() != null) {
             Driver driver = driverRepository.findById(payload.getDriver().getId())
                     .orElseThrow(() -> new IllegalArgumentException(
                             "Motorista nao encontrado com ID: " + payload.getDriver().getId()));
+            tenantSecurityValidator.validateResourceTenant(driver.getCompanyId());
             entity.setDriver(driver);
         }
         if (payload.getTimeSlot() != null && payload.getTimeSlot().getId() != null) {

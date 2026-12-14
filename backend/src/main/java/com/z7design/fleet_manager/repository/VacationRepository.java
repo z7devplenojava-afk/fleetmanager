@@ -34,4 +34,25 @@ public interface VacationRepository extends JpaRepository<Vacation, UUID> {
 
     /** Fase 2: todas as solicitacoes geradas por uma coletiva. */
     List<Vacation> findByFeriasColetivasId(UUID feriasColetivasId);
+
+    @Query("SELECT v FROM Vacation v LEFT JOIN FETCH v.employee LEFT JOIN FETCH v.approvedBy WHERE v.employee.companyId = :companyId")
+    List<Vacation> findAllWithEmployeeByCompanyId(@org.springframework.data.repository.query.Param("companyId") UUID companyId);
+
+    @Query("SELECT v FROM Vacation v LEFT JOIN FETCH v.employee LEFT JOIN FETCH v.approvedBy WHERE v.employee.companyId = :companyId AND v.status = :status")
+    List<Vacation> findByStatusWithEmployeeByCompanyId(@org.springframework.data.repository.query.Param("companyId") UUID companyId,
+                                                       @org.springframework.data.repository.query.Param("status") VacationStatus status);
+
+    @Query("SELECT v FROM Vacation v LEFT JOIN FETCH v.employee LEFT JOIN FETCH v.approvedBy LEFT JOIN FETCH v.periodoAquisitivo WHERE v.employee.id = :employeeId AND v.employee.companyId = :companyId")
+    List<Vacation> findByEmployeeIdAndCompanyId(@org.springframework.data.repository.query.Param("employeeId") UUID employeeId,
+                                                @org.springframework.data.repository.query.Param("companyId") UUID companyId);
+
+    @Query("SELECT v FROM Vacation v WHERE v.employee.id = :employeeId AND v.status = :status AND v.employee.companyId = :companyId")
+    List<Vacation> findByEmployeeIdAndStatusAndCompanyId(@org.springframework.data.repository.query.Param("employeeId") UUID employeeId,
+                                                         @org.springframework.data.repository.query.Param("status") VacationStatus status,
+                                                         @org.springframework.data.repository.query.Param("companyId") UUID companyId);
+
+    @Query("SELECT v FROM Vacation v WHERE v.employee.companyId = :companyId AND v.startDate BETWEEN :startDate AND :endDate")
+    List<Vacation> findByStartDateBetweenAndCompanyId(@org.springframework.data.repository.query.Param("companyId") UUID companyId,
+                                                      @org.springframework.data.repository.query.Param("startDate") LocalDate startDate,
+                                                      @org.springframework.data.repository.query.Param("endDate") LocalDate endDate);
 } 

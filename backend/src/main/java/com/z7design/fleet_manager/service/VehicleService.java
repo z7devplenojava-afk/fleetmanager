@@ -83,9 +83,11 @@ public class VehicleService {
         log.debug("Buscando veículo por ID: {}", id);
         Vehicle vehicle = vehicleRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Veículo não encontrado com ID: " + id));
-        if (vehicle.getCompanyId() != null) {
-            tenantSecurityValidator.validateTenantAccess(vehicle.getCompanyId());
+        if (vehicle.getCompanyId() == null && !tenantSecurityValidator.isSuperAdmin()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Acesso negado: veículo sem empresa vinculada.");
         }
+        tenantSecurityValidator.validateTenantAccess(vehicle.getCompanyId());
         return VehicleDTO.fromEntity(vehicle);
     }
     
@@ -167,6 +169,8 @@ public class VehicleService {
             Vehicle savedVehicle = vehicleRepository.save(vehicle);
             log.debug("VeÃ­culo criado com sucesso: {}", savedVehicle.getId());
             return VehicleDTO.fromEntity(savedVehicle);
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Erro ao criar veÃ­culo: ", e);
             throw new RuntimeException("Erro ao criar veÃ­culo: " + e.getMessage(), e);
@@ -333,6 +337,8 @@ public class VehicleService {
             log.debug("VeÃ­culo atualizado com sucesso: {}", savedVehicle.getId());
             // Abertura automática de preventiva ao atualizar veículo desativada: gerar somente sob demanda via botão "Gerar Preventivas (KM)"
             return VehicleDTO.fromEntity(savedVehicle);
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Erro ao atualizar veÃ­culo: ", e);
             throw new RuntimeException("Erro ao atualizar veÃ­culo: " + e.getMessage(), e);
@@ -351,6 +357,8 @@ public class VehicleService {
             // manutenções, multas, pneus, OSs) e evita violação de FK.
             vehicleRepository.softDelete(id);
             log.debug("Veículo excluído (soft delete) com sucesso: {}", id);
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Erro ao excluir veÃ­culo: ", e);
             throw new RuntimeException("Erro ao excluir veÃ­culo: " + e.getMessage(), e);
@@ -366,14 +374,26 @@ public class VehicleService {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        int deleted = vehicleRepository.softDeleteAll(ids);
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (tenantId == null && !tenantSecurityValidator.isSuperAdmin()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Acesso negado: Contexto da empresa não identificado.");
+        }
+        int deleted = vehicleRepository.softDeleteAllScoped(ids, tenantId);
         log.debug("Exclusão em massa: {} de {} veículo(s) marcado(s) como excluído(s)", deleted, ids.size());
         return deleted;
     }
     
     @Transactional(readOnly = true)
     public long count() {
-        return vehicleRepository.count();
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        if (tenantId != null) {
+            return vehicleRepository.countActiveByCompanyId(tenantId);
+        }
+        if (tenantSecurityValidator.isSuperAdmin()) {
+            return vehicleRepository.countActive();
+        }
+        return 0L;
     }
 
     /**
@@ -735,8 +755,12 @@ public class VehicleService {
     @Transactional(readOnly = true)
     public VehicleQRCodeDTO getVehicleQRCodeDataByPlate(String plate) {
         String cleanPlate = plate != null ? plate.replaceAll("[^a-zA-Z0-9]", "").toUpperCase() : "";
-        Vehicle vehicle = vehicleRepository.findByPlateRaw(cleanPlate)
-                .or(() -> vehicleRepository.findByPlateGlobal(cleanPlate))
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
+        Optional<Vehicle> found = vehicleRepository.findByPlateRawScoped(cleanPlate, tenantId);
+        if (found.isEmpty() && tenantId == null && tenantSecurityValidator.isSuperAdmin()) {
+            found = vehicleRepository.findByPlateGlobal(cleanPlate);
+        }
+        Vehicle vehicle = found
                 .orElseThrow(() -> new RuntimeException("Veículo não encontrado com placa: " + plate));
         return getVehicleQRCodeData(vehicle.getId());
     }

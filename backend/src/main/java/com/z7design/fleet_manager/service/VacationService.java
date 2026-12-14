@@ -36,9 +36,18 @@ public class VacationService {
     private final UserRepository userRepository;
     private final PeriodoAquisitivoService periodoAquisitivoService;
     private final VacationValidationService vacationValidationService;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
+
+    private void validateVacationTenant(Vacation vacation) {
+        UUID empCompanyId = vacation.getEmployee() != null ? vacation.getEmployee().getCompanyId() : null;
+        tenantSecurityValidator.validateResourceTenant(empCompanyId);
+    }
 
     @Transactional
     public Vacation create(Vacation vacation) {
+        if (vacation.getEmployee() != null) {
+            tenantSecurityValidator.validateResourceTenant(vacation.getEmployee().getCompanyId());
+        }
         validateVacationDates(vacation);
 
         // Resolve o PA vigente e valida todas as regras CLT antes de persistir
@@ -151,35 +160,50 @@ public class VacationService {
     
     @Transactional
     public void delete(UUID id) {
-        if (!vacationRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Vacation not found with id: " + id);
-        }
-        vacationRepository.deleteById(id);
+        Vacation existing = findById(id);
+        vacationRepository.deleteById(existing.getId());
     }
     
     public Vacation findById(UUID id) {
-        return vacationRepository.findById(id)
+        Vacation vacation = vacationRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Vacation not found with id: " + id));
+        validateVacationTenant(vacation);
+        return vacation;
     }
     
     public List<Vacation> findByEmployeeId(UUID employeeId) {
-        return vacationRepository.findByEmployeeId(employeeId);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? vacationRepository.findByEmployeeIdAndCompanyId(employeeId, companyId)
+                : vacationRepository.findByEmployeeId(employeeId);
     }
     
     public List<Vacation> findByEmployeeIdAndStatus(UUID employeeId, VacationStatus status) {
-        return vacationRepository.findByEmployeeIdAndStatus(employeeId, status);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? vacationRepository.findByEmployeeIdAndStatusAndCompanyId(employeeId, status, companyId)
+                : vacationRepository.findByEmployeeIdAndStatus(employeeId, status);
     }
     
     public List<Vacation> findByStartDateBetween(LocalDate startDate, LocalDate endDate) {
-        return vacationRepository.findByStartDateBetween(startDate, endDate);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? vacationRepository.findByStartDateBetweenAndCompanyId(companyId, startDate, endDate)
+                : vacationRepository.findByStartDateBetween(startDate, endDate);
     }
     
     public List<Vacation> findAll() {
-        return vacationRepository.findAllWithEmployee();
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? vacationRepository.findAllWithEmployeeByCompanyId(companyId)
+                : vacationRepository.findAllWithEmployee();
     }
     
     public List<Vacation> findByStatus(VacationStatus status) {
-        return vacationRepository.findByStatusWithEmployee(status);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? vacationRepository.findByStatusWithEmployeeByCompanyId(companyId, status)
+                : vacationRepository.findByStatusWithEmployee(status);
     }
 
     /**
@@ -190,13 +214,13 @@ public class VacationService {
                                        LocalDate dataInicio, LocalDate dataFim) {
         List<Vacation> base;
         if (employeeId != null && status != null) {
-            base = vacationRepository.findByEmployeeIdAndStatus(employeeId, status);
+            base = findByEmployeeIdAndStatus(employeeId, status);
         } else if (employeeId != null) {
-            base = vacationRepository.findByEmployeeId(employeeId);
+            base = findByEmployeeId(employeeId);
         } else if (status != null) {
-            base = vacationRepository.findByStatusWithEmployee(status);
+            base = findByStatus(status);
         } else {
-            base = vacationRepository.findAllWithEmployee();
+            base = findAll();
         }
 
         if (dataInicio == null && dataFim == null) {

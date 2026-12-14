@@ -29,6 +29,7 @@ public class FineController {
     
     private final FineService fineService;
     private final DriverRepository driverRepository;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
     
     @GetMapping
     public ResponseEntity<List<FineDTO>> getAllFines(
@@ -94,7 +95,10 @@ public class FineController {
     
     @GetMapping("/drivers")
     public ResponseEntity<List<Driver>> getDrivers() {
-        List<Driver> drivers = driverRepository.findAll();
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        List<Driver> drivers = companyId != null
+                ? driverRepository.findByCompanyId(companyId)
+                : driverRepository.findAll();
         return ResponseEntity.ok(drivers);
     }
     

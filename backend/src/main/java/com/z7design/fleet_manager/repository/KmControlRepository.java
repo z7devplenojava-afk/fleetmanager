@@ -68,5 +68,11 @@ public interface KmControlRepository extends JpaRepository<KmControl, UUID> {
     // Buscar supervisores Ãºnicos dos registros de KM
     @Query("SELECT DISTINCT k.supervisor FROM KmControl k ORDER BY k.supervisor")
     List<String> findDistinctSupervisors();
+
+    @Query("SELECT k FROM KmControl k WHERE k.vehicle.companyId = :companyId ORDER BY k.date DESC")
+    List<KmControl> findByCompanyIdOrderByDateDesc(@Param("companyId") UUID companyId);
+
+    @Query("SELECT DISTINCT k.supervisor FROM KmControl k WHERE k.vehicle.companyId = :companyId ORDER BY k.supervisor")
+    List<String> findDistinctSupervisorsByCompanyId(@Param("companyId") UUID companyId);
 }
 

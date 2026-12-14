@@ -20,9 +20,18 @@ import lombok.RequiredArgsConstructor;
 public class PayrollService {
     
     private final PayrollRepository payrollRepository;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
+
+    private void validatePayrollTenant(Payroll payroll) {
+        UUID empCompanyId = payroll.getEmployee() != null ? payroll.getEmployee().getCompanyId() : null;
+        tenantSecurityValidator.validateResourceTenant(empCompanyId);
+    }
     
     @Transactional
     public Payroll create(Payroll payroll) {
+        if (payroll.getEmployee() != null) {
+            tenantSecurityValidator.validateResourceTenant(payroll.getEmployee().getCompanyId());
+        }
         return payrollRepository.save(payroll);
     }
     
@@ -41,32 +50,52 @@ public class PayrollService {
     }
     
     public Payroll findById(UUID id) {
-        return payrollRepository.findById(id)
+        Payroll payroll = payrollRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Payroll not found with id: " + id));
+        validatePayrollTenant(payroll);
+        return payroll;
     }
     
     public List<Payroll> findByEmployeeId(UUID employeeId) {
-        return payrollRepository.findByEmployeeId(employeeId);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? payrollRepository.findByEmployeeIdAndCompanyId(employeeId, companyId)
+                : payrollRepository.findByEmployeeId(employeeId);
     }
     
     public List<Payroll> findByUnitId(UUID unitId) {
-        return payrollRepository.findByUnitId(unitId);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? payrollRepository.findByUnitIdAndCompanyId(unitId, companyId)
+                : payrollRepository.findByUnitId(unitId);
     }
     
     public List<Payroll> findByDateBetween(String startDate, String endDate) {
-        return payrollRepository.findByDateBetween(startDate, endDate);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? payrollRepository.findByDateBetweenAndCompanyId(startDate, endDate, companyId)
+                : payrollRepository.findByDateBetween(startDate, endDate);
     }
     
     public List<Payroll> findByMonth(String month) {
-        return payrollRepository.findByMonth(month);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? payrollRepository.findByMonthAndCompanyId(month, companyId)
+                : payrollRepository.findByMonth(month);
     }
     
     public List<Payroll> findByYear(Integer year) {
-        return payrollRepository.findByYear(year);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? payrollRepository.findByYearAndCompanyId(year, companyId)
+                : payrollRepository.findByYear(year);
     }
     
     public List<Payroll> findAll() {
-        return payrollRepository.findAll();
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? payrollRepository.findByCompanyId(companyId)
+                : payrollRepository.findAll();
     }
 
     // ===== TransiÃ§Ãµes de status =====
@@ -95,7 +124,10 @@ public class PayrollService {
     }
 
     public Double getTotalNetSalaryByReferenceMonth(String referenceMonth) {
-        return payrollRepository.sumNetSalaryByReferenceMonth(referenceMonth);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? payrollRepository.sumNetSalaryByReferenceMonthAndCompanyId(referenceMonth, companyId)
+                : payrollRepository.sumNetSalaryByReferenceMonth(referenceMonth);
     }
 
     @Transactional

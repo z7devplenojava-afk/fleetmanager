@@ -36,11 +36,26 @@ public class KmControlService {
     private final KmControlRepository kmControlRepository;
     private final VehicleRepository vehicleRepository;
     private final UserRepository userRepository;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
 
     @Autowired(required = false)
     private StoredUploadService storedUploadService;
 
     private static final String UPLOAD_DIR = "uploads/km-controls/dashboard-photos/";
+
+    private UUID resolveVehicleCompanyId(KmControl km) {
+        return km != null && km.getVehicle() != null ? km.getVehicle().getCompanyId() : null;
+    }
+
+    private List<KmControl> filterForTenant(List<KmControl> list) {
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        if (companyId == null) {
+            return list;
+        }
+        return list.stream()
+                .filter(k -> companyId.equals(resolveVehicleCompanyId(k)))
+                .collect(Collectors.toList());
+    }
     
     /**
      * Buscar todos os registros de controle de KM
@@ -48,7 +63,10 @@ public class KmControlService {
     public List<KmControlDTO> getAllKmControls() {
         try {
             log.info("Buscando todos os registros de controle de KM");
-            List<KmControl> kmControls = kmControlRepository.findAll();
+            UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+            List<KmControl> kmControls = companyId != null
+                    ? kmControlRepository.findByCompanyIdOrderByDateDesc(companyId)
+                    : kmControlRepository.findAll();
             log.info("Encontrados {} registros de KmControl no banco", kmControls.size());
             
             if (kmControls.isEmpty()) {
@@ -83,6 +101,7 @@ public class KmControlService {
         UUID uuid = UUID.fromString(id);
         KmControl kmControl = kmControlRepository.findById(uuid)
                 .orElseThrow(() -> new ResourceNotFoundException("Registro de controle de KM nÃ£o encontrado com ID: " + id));
+        tenantSecurityValidator.validateResourceTenant(resolveVehicleCompanyId(kmControl));
         return convertToDTO(kmControl);
     }
     
@@ -149,9 +168,12 @@ public class KmControlService {
             kmControls = kmControlRepository.findByVehiclePlateOrderByDateDesc(vehiclePlate);
         } else {
             // Sem filtros
-            kmControls = kmControlRepository.findAll();
+            UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+            kmControls = companyId != null
+                    ? kmControlRepository.findByCompanyIdOrderByDateDesc(companyId)
+                    : kmControlRepository.findAll();
         }
-        return kmControls;
+        return filterForTenant(kmControls);
     }
     
     /**
@@ -192,6 +214,7 @@ public class KmControlService {
                 java.util.UUID vehicleUUID = java.util.UUID.fromString(kmControlDTO.getVehicleId());
                 Vehicle vehicle = vehicleRepository.findById(vehicleUUID)
    .orElseThrow(() -> new ResourceNotFoundException("VeÃ­culo nÃ£o encontrado com ID: " + kmControlDTO.getVehicleId()));
+                tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
                 kmControlDTO.setVehiclePlate(vehicle.getPlate());
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("ID do veÃ­culo invÃ¡lido: " + kmControlDTO.getVehicleId());
@@ -222,6 +245,7 @@ public class KmControlService {
         UUID uuid = UUID.fromString(id);
         KmControl existingKmControl = kmControlRepository.findById(uuid)
                 .orElseThrow(() -> new ResourceNotFoundException("Registro de controle de KM nÃ£o encontrado com ID: " + id));
+        tenantSecurityValidator.validateResourceTenant(resolveVehicleCompanyId(existingKmControl));
         
         // Validar KM - permitir 0 quando hÃ¡ justificativa
         if (kmControlDTO.getInitialKm() != null && kmControlDTO.getFinalKm() != null) {
@@ -264,6 +288,7 @@ public class KmControlService {
                 java.util.UUID vehicleUUID = java.util.UUID.fromString(kmControlDTO.getVehicleId());
                 Vehicle vehicle = vehicleRepository.findById(vehicleUUID)
                         .orElseThrow(() -> new ResourceNotFoundException("VeÃ­culo nÃ£o encontrado com ID: " + kmControlDTO.getVehicleId()));
+                tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
                 existingKmControl.setVehicle(vehicle);
                 existingKmControl.setVehiclePlate(vehicle.getPlate());
             } catch (IllegalArgumentException e) {
@@ -285,9 +310,9 @@ public class KmControlService {
         log.info("Deletando registro de controle de KM com ID: {}", id);
         
         UUID uuid = UUID.fromString(id);
-        if (!kmControlRepository.existsById(uuid)) {
-            throw new ResourceNotFoundException("Registro de controle de KM nÃ£o encontrado com ID: " + id);
-        }
+        KmControl existing = kmControlRepository.findById(uuid)
+                .orElseThrow(() -> new ResourceNotFoundException("Registro de controle de KM nÃ£o encontrado com ID: " + id));
+        tenantSecurityValidator.validateResourceTenant(resolveVehicleCompanyId(existing));
         
         kmControlRepository.deleteById(uuid);
         log.info("Registro de controle de KM deletado com ID: {}", id);
@@ -316,7 +341,8 @@ public class KmControlService {
      */
     public List<KmControlDTO> getKmControlsWithObservations() {
         log.info("Buscando registros com observaÃ§Ãµes");
-        List<KmControl> kmControls = kmControlRepository.findByObservationsIsNotNullOrProblemDescriptionIsNotNullOrderByDateDesc();
+        List<KmControl> kmControls = filterForTenant(
+                kmControlRepository.findByObservationsIsNotNullOrProblemDescriptionIsNotNullOrderByDateDesc());
         return kmControls.stream()
                 .map(this::convertToDTO)
                 .collect(Collectors.toList());
@@ -333,7 +359,10 @@ public class KmControlService {
         
         // 1. Buscar supervisores dos registros de KM existentes
         try {
-            List<String> kmSupervisors = kmControlRepository.findDistinctSupervisors();
+            UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+            List<String> kmSupervisors = companyId != null
+                    ? kmControlRepository.findDistinctSupervisorsByCompanyId(companyId)
+                    : kmControlRepository.findDistinctSupervisors();
             supervisors.addAll(kmSupervisors);
             log.info("Supervisores encontrados nos registros de KM: {}", kmSupervisors.size());
         } catch (Exception e) {

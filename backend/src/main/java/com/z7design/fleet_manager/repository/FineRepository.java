@@ -38,4 +38,19 @@ public interface FineRepository extends JpaRepository<Fine, UUID> {
     
     @Query("SELECT f FROM Fine f LEFT JOIN FETCH f.vehicle LEFT JOIN FETCH f.driver")
     List<Fine> findAllWithRelations();
+
+    @Query("SELECT f FROM Fine f LEFT JOIN FETCH f.vehicle LEFT JOIN FETCH f.driver WHERE f.vehicle.companyId = :companyId")
+    List<Fine> findByVehicleCompanyId(@Param("companyId") UUID companyId);
+
+    @Query("SELECT f FROM Fine f LEFT JOIN FETCH f.vehicle LEFT JOIN FETCH f.driver WHERE f.vehicle.companyId = :companyId AND f.status = :status")
+    List<Fine> findByVehicleCompanyIdAndStatus(@Param("companyId") UUID companyId, @Param("status") Fine.FineStatus status);
+
+    @Query("SELECT f FROM Fine f LEFT JOIN FETCH f.vehicle LEFT JOIN FETCH f.driver WHERE f.vehicle.id = :vehicleId AND f.vehicle.companyId = :companyId")
+    List<Fine> findByVehicleIdAndCompanyId(@Param("vehicleId") UUID vehicleId, @Param("companyId") UUID companyId);
+
+    @Query("SELECT f FROM Fine f LEFT JOIN FETCH f.vehicle LEFT JOIN FETCH f.driver WHERE f.vehicle.id = :vehicleId AND f.status = :status AND f.vehicle.companyId = :companyId")
+    List<Fine> findByVehicleIdAndStatusAndCompanyId(@Param("vehicleId") UUID vehicleId, @Param("status") Fine.FineStatus status, @Param("companyId") UUID companyId);
+
+    @Query("SELECT f FROM Fine f LEFT JOIN FETCH f.vehicle LEFT JOIN FETCH f.driver WHERE f.driver.id = :driverId AND f.vehicle.companyId = :companyId")
+    List<Fine> findByDriverIdAndCompanyId(@Param("driverId") UUID driverId, @Param("companyId") UUID companyId);
 } 

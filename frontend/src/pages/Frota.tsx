@@ -281,7 +281,7 @@ const Frota: React.FC = () => {
     refetch: refetchVehicles
   } = useQuery({
     queryKey: ['vehicles'],
-    queryFn: () => fleetService.getVehicles(),
+    queryFn: () => fleetService.getVehicles(false, true),
     staleTime: 60 * 1000,
     gcTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -291,7 +291,7 @@ const Frota: React.FC = () => {
   const handleRefreshVehicles = async () => {
     try {
       fleetService.invalidateVehiclesCache();
-      const res = await refetchVehicles();
+      const res = await refetchVehicles({ throwOnError: true });
       const count = res.data?.length || 0;
       toast({
         title: "Frota atualizada",

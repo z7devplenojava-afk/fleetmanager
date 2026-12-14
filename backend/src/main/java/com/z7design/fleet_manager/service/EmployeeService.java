@@ -56,6 +56,12 @@ public class EmployeeService {
     private com.z7design.fleet_manager.repository.DriverRepository driverRepository;
     @Autowired(required = false)
     private com.z7design.fleet_manager.service.UserCompanyResolver userCompanyResolver;
+    @Autowired(required = false)
+    private com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
+
+    private boolean isGlobalSuperAdmin() {
+        return tenantSecurityValidator != null && tenantSecurityValidator.isSuperAdmin();
+    }
 
     private UUID resolveTenantCompanyId() {
         UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.get();
@@ -622,6 +628,9 @@ public class EmployeeService {
         Employee employee = employeeRepository.findById(id)
             .orElseGet(() -> employeeRepository.findByUserId(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + id)));
+        if (tenantSecurityValidator != null) {
+            tenantSecurityValidator.validateResourceTenant(employee.getCompanyId());
+        }
         
         // ForÃ§ar inicializaÃ§Ã£o de relacionamentos LAZY para evitar LazyInitializationException
         try {
@@ -670,10 +679,10 @@ public class EmployeeService {
     public List<Employee> findByStatus(EmploymentStatus status) {
         try {
             UUID tenantId = resolveTenantCompanyId();
-            List<Employee> employees = tenantId != null
-                    ? employeeRepository.findByCompanyIdAndStatus(tenantId, status)
-                    : employeeRepository.findByStatus(status);
-            return employees;
+            if (tenantId != null) {
+                return employeeRepository.findByCompanyIdAndStatus(tenantId, status);
+            }
+            return isGlobalSuperAdmin() ? employeeRepository.findByStatus(status) : java.util.Collections.emptyList();
         } catch (Exception e) {
             log.error("Erro ao buscar funcionários por status: {}", e.getMessage(), e);
             throw e;
@@ -683,10 +692,10 @@ public class EmployeeService {
     public List<Employee> findByNameContaining(String name) {
         try {
             UUID tenantId = resolveTenantCompanyId();
-            List<Employee> employees = tenantId != null
-                    ? employeeRepository.findByCompanyIdAndNameContainingIgnoreCase(tenantId, name)
-                    : employeeRepository.findByNameContainingIgnoreCase(name);
-            return employees;
+            if (tenantId != null) {
+                return employeeRepository.findByCompanyIdAndNameContainingIgnoreCase(tenantId, name);
+            }
+            return isGlobalSuperAdmin() ? employeeRepository.findByNameContainingIgnoreCase(name) : java.util.Collections.emptyList();
         } catch (Exception e) {
             log.error("Erro ao buscar funcionários por nome: {}", e.getMessage(), e);
             throw new RuntimeException("Erro ao buscar funcionários por nome: " + e.getMessage());
@@ -696,10 +705,10 @@ public class EmployeeService {
     public List<Employee> findByNameOrDocumentContaining(String searchTerm) {
         try {
             UUID tenantId = resolveTenantCompanyId();
-            List<Employee> employees = tenantId != null
-                    ? employeeRepository.findByCompanyIdAndNameContainingIgnoreCaseOrCompanyIdAndDocumentContainingIgnoreCase(tenantId, searchTerm, tenantId, searchTerm)
-                    : employeeRepository.findByNameContainingIgnoreCaseOrDocumentContainingIgnoreCase(searchTerm, searchTerm);
-            return employees;
+            if (tenantId != null) {
+                return employeeRepository.findByCompanyIdAndNameContainingIgnoreCaseOrCompanyIdAndDocumentContainingIgnoreCase(tenantId, searchTerm, tenantId, searchTerm);
+            }
+            return isGlobalSuperAdmin() ? employeeRepository.findByNameContainingIgnoreCaseOrDocumentContainingIgnoreCase(searchTerm, searchTerm) : java.util.Collections.emptyList();
         } catch (Exception e) {
             log.error("Erro ao buscar funcionários por nome ou documento: {}", e.getMessage(), e);
             throw new RuntimeException("Erro ao buscar funcionários por nome ou documento: " + e.getMessage());
@@ -711,7 +720,7 @@ public class EmployeeService {
             UUID tenantId = resolveTenantCompanyId();
             List<Employee> employees = tenantId != null
                     ? employeeRepository.findByCompanyIdAndNameContainingIgnoreCaseOrCompanyIdAndDocumentContainingIgnoreCase(tenantId, searchTerm, tenantId, searchTerm)
-                    : employeeRepository.findByNameContainingIgnoreCaseOrDocumentContainingIgnoreCase(searchTerm, searchTerm);
+                    : (isGlobalSuperAdmin() ? employeeRepository.findByNameContainingIgnoreCaseOrDocumentContainingIgnoreCase(searchTerm, searchTerm) : java.util.Collections.emptyList());
             
             return employees.stream()
                 .map(emp -> SimpleEmployeeDTO.builder()
@@ -750,7 +759,7 @@ public class EmployeeService {
             if (tenantId != null) {
                 return employeeRepository.findByCompanyId(tenantId);
             }
-            return employeeRepository.findAll();
+            return isGlobalSuperAdmin() ? employeeRepository.findAll() : java.util.Collections.emptyList();
         } catch (Exception e) {
             log.error("Erro ao buscar funcionários: {}", e.getMessage(), e);
             throw new RuntimeException("Erro ao buscar funcionários: " + e.getMessage(), e);
@@ -764,7 +773,7 @@ public class EmployeeService {
             if (tenantId != null) {
                 return employeeRepository.findAllIdsByCompanyId(tenantId);
             }
-            return employeeRepository.findAllIds();
+            return isGlobalSuperAdmin() ? employeeRepository.findAllIds() : java.util.Collections.emptyList();
         } catch (Exception e) {
             log.error("Erro ao buscar IDs de funcionários: {}", e.getMessage(), e);
             throw new RuntimeException("Erro ao buscar IDs: " + e.getMessage(), e);

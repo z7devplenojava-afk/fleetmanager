@@ -135,4 +135,116 @@ class VehiclePlateTenantIsolationTest {
         org.junit.jupiter.api.Assertions.assertEquals(tenantCompany, saved.getCompanyId());
         verify(vehicleRepository).existsActiveByPlateAndCompanyId("ZZT9T99", tenantCompany);
     }
+
+    @Test
+    @DisplayName("Bloqueia leitura por ID de veículo pertencente a outra empresa (VSS vs WEG)")
+    void blocksGetVehicleByIdFromAnotherCompany() {
+        UUID vssCompany = UUID.randomUUID();
+        UUID vehicleId = UUID.randomUUID();
+
+        Vehicle vssVehicle = new Vehicle();
+        vssVehicle.setId(vehicleId);
+        vssVehicle.setPlate("TYH6H46");
+        vssVehicle.setCompanyId(vssCompany);
+
+        when(vehicleRepository.findById(vehicleId)).thenReturn(java.util.Optional.of(vssVehicle));
+        org.mockito.Mockito.doThrow(new org.springframework.security.access.AccessDeniedException("Acesso negado"))
+                .when(tenantSecurityValidator).validateTenantAccess(vssCompany);
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> vehicleService.getVehicleById(vehicleId));
+    }
+
+    @Test
+    @DisplayName("Bloqueia leitura por ID de veículo sem empresa (órfão) para usuário comum")
+    void blocksGetOrphanVehicleByIdForTenantUser() {
+        UUID vehicleId = UUID.randomUUID();
+
+        Vehicle orphan = new Vehicle();
+        orphan.setId(vehicleId);
+        orphan.setPlate("ORF1A23");
+        orphan.setCompanyId(null);
+
+        when(vehicleRepository.findById(vehicleId)).thenReturn(java.util.Optional.of(orphan));
+        when(tenantSecurityValidator.isSuperAdmin()).thenReturn(false);
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> vehicleService.getVehicleById(vehicleId));
+    }
+
+    @Test
+    @DisplayName("count() contabiliza somente veículos ativos da empresa do tenant")
+    void countScopesToCurrentTenant() {
+        UUID wegCompany = UUID.randomUUID();
+        com.z7design.fleet_manager.tenant.TenantContext.set(wegCompany);
+        try {
+            when(vehicleRepository.countActiveByCompanyId(wegCompany)).thenReturn(35L);
+            long result = vehicleService.count();
+            org.junit.jupiter.api.Assertions.assertEquals(35L, result);
+            verify(vehicleRepository).countActiveByCompanyId(wegCompany);
+        } finally {
+            com.z7design.fleet_manager.tenant.TenantContext.clear();
+        }
+    }
+
+    @Test
+    @DisplayName("QR Code por placa não faz fallback global para usuário comum")
+    void qrCodeByPlateDoesNotFallbackGloballyForTenantUser() {
+        UUID wegCompany = UUID.randomUUID();
+        com.z7design.fleet_manager.tenant.TenantContext.set(wegCompany);
+        try {
+            when(vehicleRepository.findByPlateRawScoped("TYH6H46", wegCompany)).thenReturn(java.util.Optional.empty());
+
+            assertThrows(RuntimeException.class, () -> vehicleService.getVehicleQRCodeDataByPlate("TYH6H46"));
+            verify(vehicleRepository, org.mockito.Mockito.never()).findByPlateGlobal(any());
+        } finally {
+            com.z7design.fleet_manager.tenant.TenantContext.clear();
+        }
+    }
+
+    @Test
+    @DisplayName("getAllVehicles() lista todos os tipos da frota WG do tenant e serializa em JSON sem falhas")
+    void listsAndSerializesAllWgVehicleTypesForTenant() throws Exception {
+        UUID wegCompany = UUID.randomUUID();
+        Vehicle.VehicleType[] types = {
+                Vehicle.VehicleType.BUS_ROAD,
+                Vehicle.VehicleType.MINIBUS,
+                Vehicle.VehicleType.VAN,
+                Vehicle.VehicleType.CAR_UTILITY,
+                Vehicle.VehicleType.MOTORCYCLE
+        };
+        java.util.List<Vehicle> entities = new java.util.ArrayList<>();
+        for (int i = 0; i < types.length; i++) {
+            Vehicle v = new Vehicle();
+            v.setId(UUID.randomUUID());
+            v.setCompanyId(wegCompany);
+            v.setPlate("WEG000" + i);
+            v.setBrand("VOLARE");
+            v.setModel("Modelo " + i);
+            v.setYear(2024);
+            v.setStatus(Vehicle.VehicleStatus.ACTIVE);
+            v.setFuelType(Vehicle.FuelType.DIESEL);
+            v.setVehicleType(types[i]);
+            v.setCapacity(44);
+            v.setCurrentMileage(0);
+            entities.add(v);
+        }
+
+        com.z7design.fleet_manager.tenant.TenantContext.set(wegCompany);
+        try {
+            when(vehicleRepository.findByCompanyId(wegCompany)).thenReturn(entities);
+
+            java.util.List<VehicleDTO> result = vehicleService.getAllVehicles("");
+            org.junit.jupiter.api.Assertions.assertEquals(types.length, result.size());
+
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .findAndRegisterModules();
+            String json = mapper.writeValueAsString(result);
+            assertTrue(json.contains("WEG0000"));
+            assertTrue(json.contains("MOTORCYCLE"));
+            verify(vehicleRepository).findByCompanyId(wegCompany);
+        } finally {
+            com.z7design.fleet_manager.tenant.TenantContext.clear();
+        }
+    }
 }

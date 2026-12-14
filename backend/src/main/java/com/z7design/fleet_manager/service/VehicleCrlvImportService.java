@@ -9,6 +9,7 @@ import com.z7design.fleet_manager.model.Vehicle.FuelType;
 import com.z7design.fleet_manager.model.Vehicle.VehicleStatus;
 import com.z7design.fleet_manager.model.Vehicle.VehicleType;
 import com.z7design.fleet_manager.repository.VehicleRepository;
+import com.z7design.fleet_manager.security.TenantSecurityValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ public class VehicleCrlvImportService {
     private final CrlvParserService crlvParserService;
     private final VehicleRepository vehicleRepository;
     private final UserCompanyResolver userCompanyResolver;
+    private final TenantSecurityValidator tenantSecurityValidator;
 
     public CrlvParsedDataDTO parseSingleCrlv(MultipartFile file) {
         return crlvParserService.parsePdf(file);
@@ -38,8 +40,10 @@ public class VehicleCrlvImportService {
         CrlvImportResultDTO result = CrlvImportResultDTO.empty();
         result.setTotalFiles(files.size());
 
-        UUID currentCompanyId = userCompanyResolver.resolveCurrentCompanyId();
-        Optional<Company> currentCompany = userCompanyResolver.resolveCurrentCompany();
+        UUID currentCompanyId = tenantSecurityValidator.getEffectiveCompanyId(null);
+        Optional<Company> currentCompany = currentCompanyId != null
+                ? userCompanyResolver.resolveCurrentCompany()
+                : Optional.empty();
 
         log.info("Iniciando importação de CRLV em lote: {} arquivo(s) - Empresa: {}", files.size(), currentCompanyId);
 

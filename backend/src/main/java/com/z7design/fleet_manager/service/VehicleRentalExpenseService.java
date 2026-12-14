@@ -1,9 +1,11 @@
 package com.z7design.fleet_manager.service;
 
 import com.z7design.fleet_manager.dto.VehicleRentalExpenseDTO;
+import com.z7design.fleet_manager.model.Vehicle;
 import com.z7design.fleet_manager.model.VehicleRentalExpense;
 import com.z7design.fleet_manager.repository.VehicleRentalExpenseRepository;
-import com.z7design.fleet_manager.tenant.TenantContext;
+import com.z7design.fleet_manager.repository.VehicleRepository;
+import com.z7design.fleet_manager.security.TenantSecurityValidator;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +25,8 @@ import java.util.stream.Collectors;
 public class VehicleRentalExpenseService {
 
     private final VehicleRentalExpenseRepository repository;
+    private final VehicleRepository vehicleRepository;
+    private final TenantSecurityValidator tenantSecurityValidator;
     private final JdbcTemplate jdbcTemplate;
 
     @PostConstruct
@@ -61,7 +65,8 @@ public class VehicleRentalExpenseService {
                     allocation_start_date = COALESCE(v.allocation_start_date, sub.period_start),
                     allocation_end_date = COALESCE(v.allocation_end_date, sub.period_end)
                 FROM (
-                    SELECT DISTINCT ON (UPPER(TRIM(riv.plate)))
+                    SELECT DISTINCT ON (c.company_id, UPPER(TRIM(riv.plate)))
+                        c.company_id AS ri_company_id,
                         UPPER(TRIM(riv.plate)) AS plate_key,
                         riv.vehicle_id,
                         ri.client_id,
@@ -72,10 +77,13 @@ public class VehicleRentalExpenseService {
                         ri.period_end
                     FROM rental_invoice_vehicles riv
                     JOIN rental_invoices ri ON ri.id = riv.rental_invoice_id
-                    ORDER BY UPPER(TRIM(riv.plate)), ri.issue_date DESC, ri.created_at DESC
+                    JOIN clients c ON c.id = ri.client_id
+                    WHERE c.company_id IS NOT NULL
+                    ORDER BY c.company_id, UPPER(TRIM(riv.plate)), ri.issue_date DESC, ri.created_at DESC
                 ) sub
-                WHERE UPPER(TRIM(v.plate)) = sub.plate_key
-                   OR (sub.vehicle_id IS NOT NULL AND v.id = sub.vehicle_id)
+                WHERE (UPPER(TRIM(v.plate)) = sub.plate_key
+                   OR (sub.vehicle_id IS NOT NULL AND v.id = sub.vehicle_id))
+                  AND v.company_id = sub.ri_company_id
             """);
 
             jdbcTemplate.execute("""
@@ -84,15 +92,19 @@ public class VehicleRentalExpenseService {
                     work_post_id = wp_sub.wp_id,
                     location = COALESCE(NULLIF(v.location, ''), wp_sub.wp_name)
                 FROM (
-                    SELECT DISTINCT ON (wp.client_id)
+                    SELECT DISTINCT ON (c.company_id, wp.client_id)
+                        c.company_id AS wp_company_id,
                         wp.client_id,
                         wp.id AS wp_id,
                         wp.name AS wp_name
                     FROM work_posts wp
+                    JOIN clients c ON c.id = wp.client_id
                     WHERE wp.client_id IS NOT NULL
-                    ORDER BY wp.client_id, wp.created_at DESC
+                      AND c.company_id IS NOT NULL
+                    ORDER BY c.company_id, wp.client_id, wp.created_at DESC
                 ) wp_sub
                 WHERE v.client_id = wp_sub.client_id
+                  AND v.company_id = wp_sub.wp_company_id
                   AND v.work_post_id IS NULL
             """);
         } catch (Exception e) {
@@ -102,6 +114,7 @@ public class VehicleRentalExpenseService {
 
     @Transactional(readOnly = true)
     public List<VehicleRentalExpenseDTO> listByVehicle(UUID vehicleId) {
+        validateVehicleTenant(vehicleId);
         return repository.findByVehicleIdOrderByExpenseDateDescCreatedAtDesc(vehicleId)
                 .stream()
                 .map(VehicleRentalExpenseDTO::fromEntity)
@@ -110,6 +123,8 @@ public class VehicleRentalExpenseService {
 
     @Transactional
     public VehicleRentalExpenseDTO create(UUID vehicleId, VehicleRentalExpenseDTO dto) {
+        Vehicle vehicle = validateVehicleTenant(vehicleId);
+        UUID effectiveCompanyId = tenantSecurityValidator.getEffectiveCompanyId(vehicle.getCompanyId());
         VehicleRentalExpense entity = VehicleRentalExpense.builder()
                 .vehicleId(vehicleId)
                 .clientId(dto.getClientId())
@@ -125,7 +140,7 @@ public class VehicleRentalExpenseService {
                 .responsibility(dto.getResponsibility() != null && !dto.getResponsibility().isBlank() ? dto.getResponsibility() : "CLIENTE")
                 .reimbursementStatus(dto.getReimbursementStatus() != null && !dto.getReimbursementStatus().isBlank() ? dto.getReimbursementStatus() : "PENDENTE")
                 .notes(dto.getNotes())
-                .companyId(TenantContext.get())
+                .companyId(effectiveCompanyId)
                 .build();
         return VehicleRentalExpenseDTO.fromEntity(repository.save(entity));
     }
@@ -134,6 +149,7 @@ public class VehicleRentalExpenseService {
     public VehicleRentalExpenseDTO update(UUID expenseId, VehicleRentalExpenseDTO dto) {
         VehicleRentalExpense entity = repository.findById(expenseId)
                 .orElseThrow(() -> new RuntimeException("Despesa de locação não encontrada: " + expenseId));
+        tenantSecurityValidator.validateTenantAccess(entity.getCompanyId());
 
         if (dto.getClientId() != null) entity.setClientId(dto.getClientId());
         if (dto.getClientName() != null) entity.setClientName(dto.getClientName());
@@ -154,7 +170,21 @@ public class VehicleRentalExpenseService {
 
     @Transactional
     public void delete(UUID expenseId) {
+        VehicleRentalExpense entity = repository.findById(expenseId)
+                .orElseThrow(() -> new RuntimeException("Despesa de locação não encontrada: " + expenseId));
+        tenantSecurityValidator.validateTenantAccess(entity.getCompanyId());
         repository.deleteById(expenseId);
+    }
+
+    private Vehicle validateVehicleTenant(UUID vehicleId) {
+        Vehicle vehicle = vehicleRepository.findById(vehicleId)
+                .orElseThrow(() -> new RuntimeException("Veículo não encontrado: " + vehicleId));
+        if (vehicle.getCompanyId() == null && !tenantSecurityValidator.isSuperAdmin()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Acesso negado: veículo sem empresa vinculada.");
+        }
+        tenantSecurityValidator.validateTenantAccess(vehicle.getCompanyId());
+        return vehicle;
     }
 }
 

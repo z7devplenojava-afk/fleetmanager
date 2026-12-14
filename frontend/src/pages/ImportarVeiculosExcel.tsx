@@ -152,6 +152,7 @@ export const ImportarVeiculosExcel: React.FC = () => {
       const data = await fleetService.importVehiclesExcel(file, targetCompanyId);
       setResult(data);
       // Descarta cache do React Query para que /frota busque a frota recém-importada no servidor
+      queryClient.removeQueries({ queryKey: ['vehicles'] });
       await queryClient.invalidateQueries({ queryKey: ['vehicles'] });
 
       toast({

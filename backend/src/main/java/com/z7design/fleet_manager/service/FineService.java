@@ -54,10 +54,23 @@ public class FineService {
     private final StandardReportLayoutService standardReportLayoutService;
     private final CompanyRepository companyRepository;
     private final WhatsAppGateway whatsAppGateway;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
+
+    private List<Fine> listFinesScoped() {
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? fineRepository.findByVehicleCompanyId(companyId)
+                : fineRepository.findAllWithRelations();
+    }
+
+    private void validateFineTenant(Fine fine) {
+        UUID vehicleCompanyId = fine.getVehicle() != null ? fine.getVehicle().getCompanyId() : null;
+        tenantSecurityValidator.validateResourceTenant(vehicleCompanyId);
+    }
     
     public List<FineDTO> getAllFines() {
         log.info("Buscando todas as multas");
-        List<Fine> fines = fineRepository.findAll();
+        List<Fine> fines = listFinesScoped();
         return fines.stream()
                 .map(FineDTO::fromEntity)
                 .collect(Collectors.toList());
@@ -67,12 +80,16 @@ public class FineService {
         log.info("Buscando multa com ID: {}", id);
         Fine fine = fineRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Multa nÃ£o encontrada com ID: " + id));
+        validateFineTenant(fine);
         return FineDTO.fromEntity(fine);
     }
     
     public List<FineDTO> getFinesByVehicle(UUID vehicleId) {
         log.info("Buscando multas do veÃ­culo: {}", vehicleId);
-        List<Fine> fines = fineRepository.findByVehicleId(vehicleId);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        List<Fine> fines = companyId != null
+                ? fineRepository.findByVehicleIdAndCompanyId(vehicleId, companyId)
+                : fineRepository.findByVehicleId(vehicleId);
         return fines.stream()
                 .map(FineDTO::fromEntity)
                 .collect(Collectors.toList());
@@ -80,7 +97,10 @@ public class FineService {
     
     public List<FineDTO> getFinesByStatus(Fine.FineStatus status) {
         log.info("Buscando multas com status: {}", status);
-        List<Fine> fines = fineRepository.findByStatus(status);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        List<Fine> fines = companyId != null
+                ? fineRepository.findByVehicleCompanyIdAndStatus(companyId, status)
+                : fineRepository.findByStatus(status);
         return fines.stream()
                 .map(FineDTO::fromEntity)
                 .collect(Collectors.toList());
@@ -88,7 +108,10 @@ public class FineService {
     
     public List<FineDTO> getFinesByVehicleAndStatus(UUID vehicleId, Fine.FineStatus status) {
         log.info("Buscando multas do veÃ­culo {} com status: {}", vehicleId, status);
-        List<Fine> fines = fineRepository.findByVehicleIdAndStatus(vehicleId, status);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        List<Fine> fines = companyId != null
+                ? fineRepository.findByVehicleIdAndStatusAndCompanyId(vehicleId, status, companyId)
+                : fineRepository.findByVehicleIdAndStatus(vehicleId, status);
         return fines.stream()
                 .map(FineDTO::fromEntity)
                 .collect(Collectors.toList());
@@ -97,7 +120,11 @@ public class FineService {
     /** Multas registradas no nome de um motorista (área do motorista). */
     public List<FineDTO> getFinesByDriver(UUID driverId) {
         log.info("Buscando multas do motorista: {}", driverId);
-        return fineRepository.findByDriverId(driverId).stream()
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        List<Fine> fines = companyId != null
+                ? fineRepository.findByDriverIdAndCompanyId(driverId, companyId)
+                : fineRepository.findByDriverId(driverId);
+        return fines.stream()
                 .map(FineDTO::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -107,6 +134,7 @@ public class FineService {
         
         Vehicle vehicle = vehicleRepository.findById(fineDTO.getVehicleId())
                 .orElseThrow(() -> new ResourceNotFoundException("VeÃ­culo nÃ£o encontrado"));
+        tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
         
         Fine fine = new Fine();
         fine.setVehicle(vehicle);
@@ -116,6 +144,9 @@ public class FineService {
         if (fineDTO.getDriverId() != null) {
             driver = driverRepository.findById(fineDTO.getDriverId())
                     .orElseThrow(() -> new ResourceNotFoundException("Motorista nÃ£o encontrado"));
+            if (driver.getCompanyId() != null) {
+                tenantSecurityValidator.validateResourceTenant(driver.getCompanyId());
+            }
             fine.setDriver(driver);
         }
         
@@ -306,11 +337,13 @@ public class FineService {
         
         Fine fine = fineRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Multa nÃ£o encontrada com ID: " + id));
+        validateFineTenant(fine);
         
         // Atualizar veÃ­culo se fornecido
         if (fineDTO.getVehicleId() != null) {
             Vehicle vehicle = vehicleRepository.findById(fineDTO.getVehicleId())
                     .orElseThrow(() -> new ResourceNotFoundException("VeÃ­culo nÃ£o encontrado"));
+            tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
             fine.setVehicle(vehicle);
         }
         
@@ -318,6 +351,9 @@ public class FineService {
         if (fineDTO.getDriverId() != null) {
             Driver driver = driverRepository.findById(fineDTO.getDriverId())
                     .orElseThrow(() -> new ResourceNotFoundException("Motorista nÃ£o encontrado"));
+            if (driver.getCompanyId() != null) {
+                tenantSecurityValidator.validateResourceTenant(driver.getCompanyId());
+            }
             fine.setDriver(driver);
         } else if (fineDTO.getDriverId() == null) {
             fine.setDriver(null);
@@ -353,9 +389,9 @@ public class FineService {
     public void deleteFine(UUID id) {
         log.info("Deletando multa: {}", id);
         
-        if (!fineRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Multa não encontrada com ID: " + id);
-        }
+        Fine fine = fineRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Multa não encontrada com ID: " + id));
+        validateFineTenant(fine);
         
         fineRepository.deleteById(id);
         log.info("Multa deletada com sucesso: {}", id);
@@ -366,10 +402,14 @@ public class FineService {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        log.info("Deletando multas em lote: {} multas", ids.size());
-        fineRepository.deleteAllByIdInBatch(ids);
-        log.info("{} multas deletadas com sucesso em lote", ids.size());
-        return ids.size();
+        List<Fine> targets = fineRepository.findAllById(ids);
+        for (Fine fine : targets) {
+            validateFineTenant(fine);
+        }
+        log.info("Deletando multas em lote: {} multas", targets.size());
+        fineRepository.deleteAllInBatch(targets);
+        log.info("{} multas deletadas com sucesso em lote", targets.size());
+        return targets.size();
     }
     
     // ===== RELATÃ“RIOS =====
@@ -385,7 +425,7 @@ public class FineService {
         log.info("Buscando multas para relatÃ³rio - PerÃ­odo: {} a {}, VeÃ­culo: {}, Motorista: {}, Status: {}, Valor: {} a {}, IDs: {}", 
                 startDate, endDate, vehicleFilter, driverFilter, statusFilter, amountMin, amountMax, selectedIds);
         
-        List<Fine> fines = fineRepository.findAllWithRelations();
+        List<Fine> fines = listFinesScoped();
         log.info("Encontradas {} multas no banco de dados", fines.size());
         
         // Aplicar filtros
@@ -452,7 +492,7 @@ public class FineService {
         log.info("Buscando multas para relatÃ³rio simples - PerÃ­odo: {} a {}, VeÃ­culo: {}, Motorista: {}, Status: {}, Valor: {} a {}, IDs: {}", 
                 startDate, endDate, vehicleFilter, driverFilter, statusFilter, amountMin, amountMax, selectedIds);
         
-        List<Fine> fines = fineRepository.findAllWithRelations();
+        List<Fine> fines = listFinesScoped();
         log.info("Encontradas {} multas no banco de dados", fines.size());
         
         // Aplicar filtros e converter para Map simples
@@ -787,7 +827,7 @@ public class FineService {
                 vehiclePlate, driverName, infraction, startDate, endDate, dueDateStart, dueDateEnd, minValue, maxValue, status);
 
         try {
-            List<Fine> fines = fineRepository.findAllWithRelations();
+            List<Fine> fines = listFinesScoped();
 
             // Aplicar filtros
             if (vehiclePlate != null && !vehiclePlate.isEmpty()) {

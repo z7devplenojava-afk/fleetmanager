@@ -23,6 +23,26 @@ public interface ContractRepository extends JpaRepository<Contract, java.util.UU
 
     @Query("SELECT c FROM Contract c WHERE c.client.companyId = :companyId")
     List<Contract> findByCompanyId(@Param("companyId") UUID companyId);
+
+    @Query("SELECT c FROM Contract c WHERE c.client.companyId = :companyId")
+    Page<Contract> findByCompanyId(@Param("companyId") UUID companyId, Pageable pageable);
+
+    @Query("SELECT c FROM Contract c WHERE c.client.companyId = :companyId AND c.status = :status")
+    List<Contract> findByCompanyIdAndStatus(@Param("companyId") UUID companyId, @Param("status") ContractStatus status);
+
+    @Query("SELECT c FROM Contract c WHERE c.client.companyId = :companyId AND c.status = :status")
+    Page<Contract> findByCompanyIdAndStatus(@Param("companyId") UUID companyId, @Param("status") ContractStatus status, Pageable pageable);
+
+    @Query("SELECT c FROM Contract c WHERE c.client.companyId = :companyId AND " +
+           "(:clientId IS NULL OR c.client.id = :clientId) AND " +
+           "(:status IS NULL OR c.status = :status) AND " +
+           "(:searchTerm IS NULL OR LOWER(c.contractNumber) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
+           "LOWER(c.description) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
+    Page<Contract> findByCompanyIdAndFilters(@Param("companyId") UUID companyId,
+                                             @Param("clientId") UUID clientId,
+                                             @Param("status") ContractStatus status,
+                                             @Param("searchTerm") String searchTerm,
+                                             Pageable pageable);
     
     // Buscar por cliente
     List<Contract> findByClientId(UUID clientId);

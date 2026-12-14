@@ -85,6 +85,7 @@ public class FleetWorkOrderService {
     private final com.z7design.fleet_manager.repository.VehicleInspectionRepository vehicleInspectionRepository;
     private final FleetComponentControlService fleetComponentControlService;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private SystemNotificationService systemNotificationService;
@@ -275,13 +276,17 @@ public class FleetWorkOrderService {
 
     @Transactional(readOnly = true)
     public FleetWorkOrderDTO getById(UUID id) {
-        return repository.findById(id)
-                .map(this::toDTO)
+        FleetWorkOrder entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("FleetWorkOrder not found: " + id));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
+        return toDTO(entity);
     }
 
     @Transactional(readOnly = true)
     public List<FleetWorkOrderHistoryDTO> getHistory(UUID workOrderId) {
+        FleetWorkOrder entity = repository.findById(workOrderId)
+                .orElseThrow(() -> new ResourceNotFoundException("FleetWorkOrder not found: " + workOrderId));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
         return historyRepository.findByWorkOrderIdOrderByCreatedAtAsc(workOrderId)
                 .stream()
                 .map(FleetWorkOrderHistoryDTO::fromEntity)
@@ -472,16 +477,14 @@ public class FleetWorkOrderService {
     public FleetWorkOrderDTO create(FleetWorkOrderDTO dto) {
         Vehicle vehicle = vehicleRepository.findById(dto.getVehicleId())
                 .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found: " + dto.getVehicleId()));
+        tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
 
         MaintenancePlan plan = null;
         if (dto.getPlanId() != null) {
             plan = planRepository.findById(dto.getPlanId()).orElse(null);
         }
 
-        UUID companyId = TenantContext.get();
-        if (companyId == null && vehicle.getCompanyId() != null) {
-            companyId = vehicle.getCompanyId();
-        }
+        UUID companyId = tenantSecurityValidator.getEffectiveCompanyId(vehicle.getCompanyId());
 
         // RN08 — Validação de Odômetro (KM)
         if (dto.getOdometerIn() != null && dto.getOdometerIn() < 0) {
@@ -700,11 +703,13 @@ public class FleetWorkOrderService {
     public FleetWorkOrderDTO update(UUID id, FleetWorkOrderDTO dto) {
         FleetWorkOrder entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("FleetWorkOrder not found: " + id));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
 
         if (dto.getVehicleId() != null && !dto.getVehicleId().equals(
                 entity.getVehicle() != null ? entity.getVehicle().getId() : null)) {
             Vehicle newVehicle = vehicleRepository.findById(dto.getVehicleId())
                     .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found: " + dto.getVehicleId()));
+            tenantSecurityValidator.validateResourceTenant(newVehicle.getCompanyId());
             entity.setVehicle(newVehicle);
         }
 
@@ -908,6 +913,7 @@ public class FleetWorkOrderService {
     public FleetWorkOrderDTO updateStatus(UUID id, FleetWorkOrder.WorkOrderStatus newStatus) {
         FleetWorkOrder entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("FleetWorkOrder not found: " + id));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
 
         FleetWorkOrder.WorkOrderStatus oldStatus = entity.getStatus();
 
@@ -972,6 +978,7 @@ public class FleetWorkOrderService {
     public FleetWorkOrderDTO approveExternalService(UUID id, User approver, String notes) {
         FleetWorkOrder entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("FleetWorkOrder not found: " + id));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
 
         if (!canApproveExternalService(approver)) {
             throw new org.springframework.security.access.AccessDeniedException(
@@ -999,6 +1006,7 @@ public class FleetWorkOrderService {
     public FleetWorkOrderDTO rejectExternalService(UUID id, User approver, String reason) {
         FleetWorkOrder entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("FleetWorkOrder not found: " + id));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
 
         if (!canApproveExternalService(approver)) {
             throw new org.springframework.security.access.AccessDeniedException(
@@ -1024,6 +1032,7 @@ public class FleetWorkOrderService {
     public FleetWorkOrderDTO assignMechanic(UUID id, User mechanicUser) {
         FleetWorkOrder entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("FleetWorkOrder not found: " + id));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
 
         String mechanicName = mechanicUser != null && mechanicUser.getName() != null ? mechanicUser.getName() : "Mecânico";
         entity.setMechanicId(mechanicUser != null ? mechanicUser.getId() : null);
@@ -1474,6 +1483,7 @@ public class FleetWorkOrderService {
     public void delete(UUID id) {
         FleetWorkOrder entity = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("FleetWorkOrder not found: " + id));
+        tenantSecurityValidator.validateResourceTenant(entity.getCompanyId());
 
         // RN10: OS Concluída não pode ser excluída — use Cancelar
         if (entity.getStatus() == FleetWorkOrder.WorkOrderStatus.COMPLETED) {

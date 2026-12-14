@@ -50,10 +50,19 @@ public class ContractService {
     private final MessageService messageService;
     private final UserGroupRepository userGroupRepository;
     private final UserRepository userRepository;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
+
+    private void validateContractTenant(Contract contract) {
+        UUID clientCompanyId = contract.getClient() != null ? contract.getClient().getCompanyId() : null;
+        tenantSecurityValidator.validateResourceTenant(clientCompanyId);
+    }
     
     @Transactional(readOnly = true)
     public List<Contract> findAll() {
-        List<Contract> contracts = contractRepository.findAll();
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        List<Contract> contracts = companyId != null
+                ? contractRepository.findByCompanyId(companyId)
+                : contractRepository.findAll();
         // Inicializar relacionamentos lazy dentro da transaÃ§Ã£o
         for (Contract contract : contracts) {
             if (contract.getClient() != null) {
@@ -70,7 +79,10 @@ public class ContractService {
     
     @Transactional(readOnly = true)
     public Page<Contract> findAll(Pageable pageable) {
-        Page<Contract> contracts = contractRepository.findAll(pageable);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        Page<Contract> contracts = companyId != null
+                ? contractRepository.findByCompanyId(companyId, pageable)
+                : contractRepository.findAll(pageable);
         // Inicializar relacionamentos lazy dentro da transaÃ§Ã£o
         for (Contract contract : contracts.getContent()) {
             if (contract.getClient() != null) {
@@ -86,27 +98,43 @@ public class ContractService {
     }
     
     public Optional<Contract> findById(UUID id) {
-        return contractRepository.findById(id);
+        Optional<Contract> opt = contractRepository.findById(id);
+        opt.ifPresent(this::validateContractTenant);
+        return opt;
     }
     
     public Contract getById(UUID id) {
-        return contractRepository.findById(id)
+        Contract contract = contractRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Contrato nÃ£o encontrado com ID: " + id));
+        validateContractTenant(contract);
+        return contract;
     }
     
     public List<Contract> findByStatus(ContractStatus status) {
-        return contractRepository.findByStatus(status);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? contractRepository.findByCompanyIdAndStatus(companyId, status)
+                : contractRepository.findByStatus(status);
     }
     
     public Page<Contract> findByStatus(ContractStatus status, Pageable pageable) {
-        return contractRepository.findByStatus(status, pageable);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? contractRepository.findByCompanyIdAndStatus(companyId, status, pageable)
+                : contractRepository.findByStatus(status, pageable);
     }
     
     public List<Contract> findByClient(UUID clientId) {
+        Client client = clientRepository.findById(clientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Cliente nÃ£o encontrado com ID: " + clientId));
+        tenantSecurityValidator.validateResourceTenant(client.getCompanyId());
         return contractRepository.findByClientId(clientId);
     }
     
     public Page<Contract> findByClient(UUID clientId, Pageable pageable) {
+        Client client = clientRepository.findById(clientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Cliente nÃ£o encontrado com ID: " + clientId));
+        tenantSecurityValidator.validateResourceTenant(client.getCompanyId());
         return contractRepository.findByClientId(clientId, pageable);
     }
     
@@ -135,7 +163,10 @@ public class ContractService {
     }
     
     public Page<Contract> findByFilters(UUID clientId, ContractStatus status, String searchTerm, Pageable pageable) {
-        return contractRepository.findByFilters(clientId, status, searchTerm, pageable);
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+        return companyId != null
+                ? contractRepository.findByCompanyIdAndFilters(companyId, clientId, status, searchTerm, pageable)
+                : contractRepository.findByFilters(clientId, status, searchTerm, pageable);
     }
     
     public Contract createContract(ContractDTO contractDTO) {
@@ -147,6 +178,7 @@ public class ContractService {
         // Buscar o cliente
         Client client = clientRepository.findById(contractDTO.getClientId())
                 .orElseThrow(() -> new ResourceNotFoundException("Cliente nÃ£o encontrado com ID: " + contractDTO.getClientId()));
+        tenantSecurityValidator.validateResourceTenant(client.getCompanyId());
         
         Contract contract = new Contract();
         updateContractFromDTO(contract, contractDTO);
@@ -162,10 +194,12 @@ public class ContractService {
     public ContractDTO updateContract(UUID id, ContractDTO contractDTO) {
         Contract existingContract = contractRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Contrato nÃ£o encontrado com ID: " + id));
+        validateContractTenant(existingContract);
 
         // Validar se o cliente existe
         Client client = clientRepository.findById(contractDTO.getClientId())
                 .orElseThrow(() -> new ResourceNotFoundException("Cliente nÃ£o encontrado com ID: " + contractDTO.getClientId()));
+        tenantSecurityValidator.validateResourceTenant(client.getCompanyId());
 
         // Atualizar campos
         existingContract.setContractNumber(contractDTO.getContractNumber());
@@ -190,10 +224,8 @@ public class ContractService {
     }
     
     public void deleteContract(UUID id) {
-        if (!contractRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Contrato nÃ£o encontrado com ID: " + id);
-        }
-        contractRepository.deleteById(id);
+        Contract contract = getById(id);
+        contractRepository.deleteById(contract.getId());
     }
     
     public Contract updateStatus(UUID id, ContractStatus status) {

@@ -49,6 +49,20 @@ public class TripService {
     private final EscalaOperacionalRepository escalaRepository;
     private final DailyLogRepository dailyLogRepository;
     private final ParteDiariaRepository parteDiariaRepository;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
+
+    private UUID resolveTripCompanyId(Trip trip) {
+        if (trip.getEscala() != null && trip.getEscala().getCompanyId() != null) {
+            return trip.getEscala().getCompanyId();
+        }
+        if (trip.getRoute() != null && trip.getRoute().getCompanyId() != null) {
+            return trip.getRoute().getCompanyId();
+        }
+        if (trip.getVehicle() != null && trip.getVehicle().getCompanyId() != null) {
+            return trip.getVehicle().getCompanyId();
+        }
+        return null;
+    }
 
     // ---------------------------------------------------------------
     // Ciclo de vida (PRD VSS - Fase 3)
@@ -59,6 +73,7 @@ public class TripService {
     public TripOperacionalDTO createFromScale(UUID scaleId) {
         EscalaOperacional escala = escalaRepository.findById(scaleId)
                 .orElseThrow(() -> new IllegalArgumentException("Escala nao encontrada com ID: " + scaleId));
+        tenantSecurityValidator.validateResourceTenant(escala.getCompanyId());
         if (tripRepository.existsByEscalaIdAndStatusIn(escala.getId(), ACTIVE_TRIP_STATUSES)) {
             throw new IllegalArgumentException("Ja existe uma viagem ativa para esta escala.");
         }
@@ -91,13 +106,24 @@ public class TripService {
 
     @Transactional(readOnly = true)
     public List<TripOperacionalDTO> findAll(LocalDate date, UUID routeId) {
+        UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
         List<Trip> trips;
-        if (date != null && routeId != null) {
-            trips = tripRepository.findByTripDateAndRouteIdOrderByPlannedDepartureTimeAsc(date, routeId);
-        } else if (date != null) {
-            trips = tripRepository.findByTripDateOrderByPlannedDepartureTimeAsc(date);
+        if (companyId != null) {
+            if (date != null && routeId != null) {
+                trips = tripRepository.findByTripDateAndRouteIdAndCompanyIdOrderByPlannedDepartureTimeAsc(date, routeId, companyId);
+            } else if (date != null) {
+                trips = tripRepository.findByTripDateAndCompanyIdOrderByPlannedDepartureTimeAsc(date, companyId);
+            } else {
+                trips = tripRepository.findByCompanyId(companyId);
+            }
         } else {
-            trips = tripRepository.findAll();
+            if (date != null && routeId != null) {
+                trips = tripRepository.findByTripDateAndRouteIdOrderByPlannedDepartureTimeAsc(date, routeId);
+            } else if (date != null) {
+                trips = tripRepository.findByTripDateOrderByPlannedDepartureTimeAsc(date);
+            } else {
+                trips = tripRepository.findAll();
+            }
         }
         return trips.stream().map(TripOperacionalDTO::from).toList();
     }
@@ -280,8 +306,10 @@ public class TripService {
     // ---------------------------------------------------------------
 
     private Trip getEntity(UUID id) {
-        return tripRepository.findById(id)
+        Trip trip = tripRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Viagem nao encontrada com ID: " + id));
+        tenantSecurityValidator.validateResourceTenant(resolveTripCompanyId(trip));
+        return trip;
     }
 
     private static void requireStatus(Trip trip, Set<Trip.TripStatus> allowed) {

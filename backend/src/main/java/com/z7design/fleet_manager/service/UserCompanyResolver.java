@@ -33,6 +33,7 @@ public class UserCompanyResolver {
         if (tenantId != null) {
             return tenantId;
         }
+        boolean privileged = false;
         try {
             org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
@@ -41,7 +42,11 @@ public class UserCompanyResolver {
                     User user = userRepository.findByUsername(username)
                             .or(() -> userRepository.findByEmail(username)).orElse(null);
                     if (user != null) {
-                        return resolveCompanyId(user);
+                        privileged = isPrivilegedUser(user);
+                        UUID resolved = resolveCompanyId(user);
+                        if (resolved != null) {
+                            return resolved;
+                        }
                     }
                 }
             }
@@ -49,7 +54,12 @@ public class UserCompanyResolver {
             log.warn("⚠️ Erro ao resolver empresa do usuário atual: {}", e.getMessage());
         }
 
-        // Fallback para a empresa de demonstração da FluxBus
+        // Apenas usuários privilegiados (SUPER_ADMIN/FLEX_ADMIN) sem empresa vinculada
+        // caem para a empresa de demonstração da FluxBus. Usuários comuns jamais herdam outra empresa.
+        if (!privileged) {
+            return null;
+        }
+
         try {
             return companyRepository.findFirstBySiglaIgnoreCase("FLU")
                     .or(() -> companyRepository.findFirstBySiglaIgnoreCase("FLUXBU"))

@@ -1038,18 +1038,17 @@ public class FrotaController {
     }
 
     @DeleteMapping("/vehicles/{id}")
-    public ResponseEntity<Void> deleteVehicle(@PathVariable("id") UUID id) {
-        // Soft delete: o veículo mantém o histórico (abastecimentos, manutenções,
-        // multas, pneus, OSs) e apenas deixa de aparecer nas listagens.
+    public ResponseEntity<?> deleteVehicle(@PathVariable("id") UUID id) {
+        // Soft delete com validação estrita de tenant via VehicleService.
         try {
-            if (!vehicleRepository.existsById(id)) {
-                throw new ResourceNotFoundException("VeÃ­culo nÃ£o encontrado com ID: " + id);
-            }
-            vehicleRepository.softDelete(id);
+            vehicleService.deleteVehicle(id);
             return ResponseEntity.noContent().build();
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            return ResponseEntity.status(403).body(Map.of("error", e.getMessage()));
+        } catch (ResourceNotFoundException e) {
+            return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
         } catch (Exception e) {
             System.err.println("[DEBUG] FrotaController.deleteVehicle() - Erro: " + e.getMessage());
-            e.printStackTrace();
             throw e;
         }
     }
@@ -1147,6 +1146,9 @@ public class FrotaController {
 
     @GetMapping("/debug-vehicles")
     public ResponseEntity<String> debugVehicles() {
+        if (!tenantSecurityValidator.isSuperAdmin()) {
+            return ResponseEntity.status(403).body("Acesso negado.");
+        }
         try {
             StringBuilder debug = new StringBuilder();
             debug.append("=== DEBUG VEHICLES ===\n");

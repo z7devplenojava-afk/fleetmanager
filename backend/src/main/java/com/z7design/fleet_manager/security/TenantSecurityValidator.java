@@ -71,4 +71,35 @@ public class TenantSecurityValidator {
         }
         return userCompanyId;
     }
+
+    /**
+     * Valida acesso a um recurso existente, exigindo que ele pertença à empresa
+     * do usuário autenticado (registros órfãos sem empresa ficam restritos a SUPER_ADMIN).
+     */
+    public void validateResourceTenant(UUID resourceCompanyId) {
+        if (isSuperAdmin()) {
+            return;
+        }
+        if (resourceCompanyId == null) {
+            log.warn("Acesso negado: tentativa de acessar registro órfão sem empresa vinculada.");
+            throw new AccessDeniedException("Acesso negado: Registro sem empresa vinculada.");
+        }
+        validateTenantAccess(resourceCompanyId);
+    }
+
+    /**
+     * Retorna o companyId que deve filtrar consultas de listagem/agregação:
+     * - Para usuários comuns: sempre o TenantContext do JWT (ou lança AccessDeniedException se ausente).
+     * - Para SUPER_ADMIN: a empresa em impersonation (se houver) ou null para visão global.
+     */
+    public UUID resolveScopedCompanyId() {
+        UUID tenantId = TenantContext.get();
+        if (tenantId != null) {
+            return tenantId;
+        }
+        if (isSuperAdmin()) {
+            return null;
+        }
+        throw new AccessDeniedException("Acesso negado: Contexto da empresa não identificado.");
+    }
 }

@@ -64,6 +64,7 @@ public class FuelRecordController {
     private final EmployeeRepository employeeRepository;
     private final com.z7design.fleet_manager.service.FuelPumpService fuelPumpService;
     private final com.z7design.fleet_manager.service.UserCompanyResolver userCompanyResolver;
+    private final com.z7design.fleet_manager.security.TenantSecurityValidator tenantSecurityValidator;
 
     @Qualifier("receiptStorageService")
     private final FileStorageService receiptStorageService;
@@ -73,7 +74,7 @@ public class FuelRecordController {
         try {
             log.info("GET /api/fuel-records - Iniciando busca de registros de abastecimento com isolamento por empresa");
 
-            UUID companyId = userCompanyResolver.resolveCurrentCompanyId();
+            UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
             List<FuelRecord> fuelRecords;
             if (companyId != null) {
                 fuelRecords = fuelRecordRepository.findByCompanyIdWithVehicleAndDriver(companyId);
@@ -114,6 +115,7 @@ public class FuelRecordController {
         FuelRecord fuelRecord = fuelRecordRepository.findById(id)
                 .orElseThrow(
                         () -> new ResourceNotFoundException("Registro de abastecimento nÃ£o encontrado com ID: " + id));
+        tenantSecurityValidator.validateResourceTenant(fuelRecord.getCompanyId());
         return ResponseEntity.ok(FuelRecordDTO.fromEntity(fuelRecord));
     }
 
@@ -121,6 +123,10 @@ public class FuelRecordController {
     public ResponseEntity<List<FuelRecordDTO>> getFuelRecordsByVehicle(@PathVariable("vehicleId") UUID vehicleId) {
         try {
             log.info("ðŸ” Buscando registros de combustÃ­vel para veÃ­culo: {}", vehicleId);
+
+            Vehicle vehicle = vehicleRepository.findById(vehicleId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Veículo não encontrado com ID: " + vehicleId));
+            tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
 
             List<FuelRecord> fuelRecords = fuelRecordRepository.findByVehicleIdWithVehicleAndDriver(vehicleId);
             log.info("ðŸ“Š Encontrados {} registros para o veÃ­culo {}", fuelRecords.size(), vehicleId);
@@ -185,6 +191,9 @@ public class FuelRecordController {
             @PathVariable("vehicleId") UUID vehicleId,
             @RequestParam(name = "startDate") LocalDate startDate,
             @RequestParam(name = "endDate") LocalDate endDate) {
+        Vehicle vehicle = vehicleRepository.findById(vehicleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Veículo não encontrado com ID: " + vehicleId));
+        tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
         List<FuelRecord> fuelRecords = fuelRecordRepository.findByVehicleIdAndDateBetween(vehicleId, startDate,
                 endDate);
         List<FuelRecordDTO> fuelRecordDTOs = fuelRecords.stream()
@@ -285,7 +294,10 @@ public class FuelRecordController {
             log.info("GET /api/fuel-records/test-simple - Teste simples");
 
             // Teste apenas a consulta sem conversÃ£o
-            List<FuelRecord> fuelRecords = fuelRecordRepository.findAllWithVehicleAndDriver();
+            UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+            List<FuelRecord> fuelRecords = companyId != null
+                    ? fuelRecordRepository.findByCompanyIdWithVehicleAndDriver(companyId)
+                    : fuelRecordRepository.findAllWithVehicleAndDriver();
             log.info("Registros encontrados: {}", fuelRecords.size());
 
             if (!fuelRecords.isEmpty()) {
@@ -330,6 +342,7 @@ public class FuelRecordController {
             Vehicle vehicle = vehicleRepository.findById(createFuelRecordDTO.getVehicleId())
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "VeÃ­culo nÃ£o encontrado com ID: " + createFuelRecordDTO.getVehicleId()));
+            tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
             log.info("VeÃ­culo encontrado: {}", vehicle.getId());
 
             // Bloquear importação duplicada da mesma Nota Fiscal (por Chave de Acesso de 44 dígitos ou Nº NF + Posto/CNPJ)
@@ -468,19 +481,18 @@ public class FuelRecordController {
             FuelRecord fuelRecord = fuelRecordRepository.findById(id)
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Registro de abastecimento não encontrado com ID: " + id));
+            tenantSecurityValidator.validateResourceTenant(fuelRecord.getCompanyId());
 
             log.info("Registro encontrado: {}", fuelRecord.getId());
 
             Vehicle vehicle = vehicleRepository.findById(updateFuelRecordDTO.getVehicleId())
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Veículo não encontrado com ID: " + updateFuelRecordDTO.getVehicleId()));
+            tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
 
             log.info("Veículo encontrado: {}", vehicle.getId());
 
-            UUID resolvedCompanyId = userCompanyResolver.resolveCurrentCompanyId();
-            if (resolvedCompanyId == null) {
-                resolvedCompanyId = vehicle.getCompanyId();
-            }
+            UUID resolvedCompanyId = tenantSecurityValidator.getEffectiveCompanyId(vehicle.getCompanyId());
             fuelRecord.setCompanyId(resolvedCompanyId);
             fuelRecord.setVehicle(vehicle);
             fuelRecord.setDate(updateFuelRecordDTO.getDate());
@@ -550,6 +562,9 @@ public class FuelRecordController {
 
     @GetMapping("/last/{vehicleId}")
     public ResponseEntity<FuelRecordDTO> getLastFuelRecord(@PathVariable("vehicleId") UUID vehicleId) {
+        Vehicle vehicle = vehicleRepository.findById(vehicleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Veículo não encontrado com ID: " + vehicleId));
+        tenantSecurityValidator.validateResourceTenant(vehicle.getCompanyId());
         return fuelRecordRepository.findTopByVehicleIdOrderByDateDesc(vehicleId)
                 .map(fuelRecord -> ResponseEntity.ok(FuelRecordDTO.fromEntity(fuelRecord)))
                 .orElse(ResponseEntity.noContent().build());
@@ -559,9 +574,9 @@ public class FuelRecordController {
     public ResponseEntity<Void> deleteFuelRecord(
             @PathVariable("id") UUID id,
             @RequestParam(value = "reason", required = false) String reason) {
-        if (!fuelRecordRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Registro de abastecimento não encontrado com ID: " + id);
-        }
+        FuelRecord existing = fuelRecordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Registro de abastecimento não encontrado com ID: " + id));
+        tenantSecurityValidator.validateResourceTenant(existing.getCompanyId());
         log.info("🗑️ Excluindo registro de abastecimento {} - Motivo da exclusão: {}", id, reason != null ? reason : "Não informado");
         fuelRecordRepository.deleteById(id);
         return ResponseEntity.noContent().build();
@@ -580,8 +595,11 @@ public class FuelRecordController {
                         .body(Map.of("error", "Lista de IDs nÃ£o pode estar vazia"));
             }
 
-            // Verificar se todos os IDs existem
+            // Verificar se todos os IDs existem e pertencem à empresa
             List<FuelRecord> existingRecords = fuelRecordRepository.findAllById(ids);
+            for (FuelRecord rec : existingRecords) {
+                tenantSecurityValidator.validateResourceTenant(rec.getCompanyId());
+            }
             if (existingRecords.size() != ids.size()) {
                 log.warn("âš ï¸ Alguns registros nÃ£o foram encontrados. IDs solicitados: {}, IDs encontrados: {}",
                         ids.size(), existingRecords.size());
@@ -734,7 +752,10 @@ public class FuelRecordController {
             log.info("Filtros: vehicleId={}, driverId={}, startDate={}, endDate={}",
                     vehicleId, driverId, startDate, endDate);
 
-            List<FuelRecord> fuelRecords = fuelRecordRepository.findAllWithVehicleAndDriver();
+            UUID companyId = tenantSecurityValidator.resolveScopedCompanyId();
+            List<FuelRecord> fuelRecords = companyId != null
+                    ? fuelRecordRepository.findByCompanyIdWithVehicleAndDriver(companyId)
+                    : fuelRecordRepository.findAllWithVehicleAndDriver();
 
             // Aplicar filtros
             if (vehicleId != null && !vehicleId.isEmpty()) {

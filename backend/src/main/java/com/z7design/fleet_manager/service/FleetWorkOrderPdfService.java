@@ -5,6 +5,7 @@ import com.z7design.fleet_manager.model.Client;
 import com.z7design.fleet_manager.model.Company;
 import com.z7design.fleet_manager.model.FleetWorkOrder;
 import com.z7design.fleet_manager.model.Garage;
+import com.z7design.fleet_manager.model.Vehicle;
 import com.z7design.fleet_manager.model.VehicleGateChecklist;
 import com.z7design.fleet_manager.model.VehicleInspection;
 import com.z7design.fleet_manager.model.WorkOrderItem;
@@ -283,13 +284,7 @@ public class FleetWorkOrderPdfService {
         // Local de retirada (garagem/unidade), sem obra/cliente
         String localRetirada = null;
         try {
-            if (order.getGarage() != null) {
-                localRetirada = joinLocation(order.getGarage().getName(), order.getGarage().getAddress());
-            } else if (order.getVehicle() != null && order.getVehicle().getGarage() != null) {
-                localRetirada = joinLocation(
-                        order.getVehicle().getGarage().getName(),
-                        order.getVehicle().getGarage().getAddress());
-            }
+            localRetirada = resolveGarageFullLocation(order);
         } catch (Exception e) {
             log.warn("Aviso ao resolver local de retirada da OS {}: {}", order.getId(), e.getMessage());
         }
@@ -370,6 +365,50 @@ public class FleetWorkOrderPdfService {
                 : (order.getStopDate() != null ? order.getStopDate()
                         : (order.getCreatedAt() != null ? order.getCreatedAt().toLocalDate() : null));
         data.put("requestDate", reqDate != null ? reqDate.format(DATE_FMT) : null);
+    }
+
+    private Garage resolveOrderGarage(FleetWorkOrder order) {
+        if (order == null) {
+            return null;
+        }
+        if (order.getGarage() != null) {
+            return order.getGarage();
+        }
+        Vehicle vehicle = order.getVehicle();
+        if (vehicle == null) {
+            return null;
+        }
+        if (vehicle.getGarage() != null) {
+            return vehicle.getGarage();
+        }
+        if (vehicle.getGarageId() != null) {
+            return garageRepository.findById(vehicle.getGarageId()).orElse(null);
+        }
+        if (vehicle.getGarageName() != null && !vehicle.getGarageName().isBlank()) {
+            UUID companyId = order.getCompanyId() != null ? order.getCompanyId() : vehicle.getCompanyId();
+            if (companyId != null) {
+                return garageRepository
+                        .findFirstByCompanyIdAndNameIgnoreCase(companyId, vehicle.getGarageName().trim())
+                        .orElse(null);
+            }
+        }
+        return null;
+    }
+
+    private String resolveGarageFullLocation(FleetWorkOrder order) {
+        Garage garage = resolveOrderGarage(order);
+        if (garage != null) {
+            String formatted = joinLocation(garage.getName(), garage.getAddress());
+            if (formatted != null) {
+                return formatted;
+            }
+        }
+        if (order != null && order.getVehicle() != null
+                && order.getVehicle().getGarageName() != null
+                && !order.getVehicle().getGarageName().isBlank()) {
+            return order.getVehicle().getGarageName().trim();
+        }
+        return null;
     }
 
     private String joinLocation(String name, String address) {
@@ -484,18 +523,10 @@ public class FleetWorkOrderPdfService {
         }
         data.put("requesterName", requesterName);
 
-        // Garagem de Execução
+        // Garagem de Execução (nome + endereço completo)
         String garageName = null;
         try {
-            if (order.getGarage() != null) {
-                garageName = order.getGarage().getName();
-            } else if (order.getVehicle() != null) {
-                if (order.getVehicle().getGarage() != null) {
-                    garageName = order.getVehicle().getGarage().getName();
-                } else if (order.getVehicle().getGarageName() != null) {
-                    garageName = order.getVehicle().getGarageName();
-                }
-            }
+            garageName = resolveGarageFullLocation(order);
         } catch (Exception e) {
             log.warn("Aviso ao resolver Garagem da OS {}: {}", order.getId(), e.getMessage());
         }
@@ -886,22 +917,11 @@ public class FleetWorkOrderPdfService {
         // Empresa)
         String localManutencao = null;
         try {
-            if (order.getGarage() != null) {
-                localManutencao = order.getGarage().getName();
-                if (order.getGarage().getAddress() != null && !order.getGarage().getAddress().isBlank()) {
-                    localManutencao += " — " + order.getGarage().getAddress();
-                }
-            } else if (order.getVehicle() != null && order.getVehicle().getGarage() != null) {
-                localManutencao = order.getVehicle().getGarage().getName();
-                if (order.getVehicle().getGarage().getAddress() != null
-                        && !order.getVehicle().getGarage().getAddress().isBlank()) {
-                    localManutencao += " — " + order.getVehicle().getGarage().getAddress();
-                }
+            String garageLocation = resolveGarageFullLocation(order);
+            if (garageLocation != null) {
+                localManutencao = garageLocation;
             } else if (order.getWorkPost() != null) {
-                localManutencao = order.getWorkPost().getName();
-                if (order.getWorkPost().getAddress() != null && !order.getWorkPost().getAddress().isBlank()) {
-                    localManutencao += " — " + order.getWorkPost().getAddress();
-                }
+                localManutencao = joinLocation(order.getWorkPost().getName(), order.getWorkPost().getAddress());
             } else if (company != null && company.getAddress() != null) {
                 localManutencao = CompanyDataFormatter.formatFullAddress(company);
             }
