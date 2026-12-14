@@ -506,6 +506,7 @@ public class VehicleExcelImportService {
             }
             processedPlatesInFile.add(finalPlate);
             processed++;
+            result.setTotalRows(result.getTotalRows() + 1);
 
             String fleetNumber = truncateString(getCellValueAsString(row.getCell(1)).trim(), 50);
             Integer year = parseYear(getCellValueAsString(row.getCell(3)));
@@ -539,6 +540,12 @@ public class VehicleExcelImportService {
             }
 
             if (vehicle != null) {
+                // A busca por placa também encontra registros excluídos (soft delete):
+                // reimportar deve reativá-los, senão contam como "atualizados" mas
+                // continuam fora da listagem da frota.
+                vehicle.setDeletedAt(null);
+                if (vehicle.getStatus() == null || vehicle.getStatus() == VehicleStatus.INACTIVE)
+                    vehicle.setStatus(VehicleStatus.ACTIVE);
                 vehicle.setFleetNumber(fleetNumber);
                 vehicle.setYear(year);
                 vehicle.setBrand(brand);
@@ -806,7 +813,7 @@ public class VehicleExcelImportService {
                             if (v.getAggregatedOwnerName() != null)
                                 existing.setAggregatedOwnerName(v.getAggregatedOwnerName());
                         }
-                        if (existing.getStatus() == null)
+                        if (existing.getStatus() == null || existing.getStatus() == VehicleStatus.INACTIVE)
                             existing.setStatus(VehicleStatus.ACTIVE);
                         tt.execute(status -> {
                             vehicleRepository.save(existing);

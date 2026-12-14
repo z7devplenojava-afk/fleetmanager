@@ -50,7 +50,7 @@ class VehicleExcelImportServiceTest {
     @BeforeEach
     void setUp() {
         lenient().when(userCompanyResolver.resolveCurrentCompanyId()).thenReturn(null);
-        when(vehicleRepository.findAll()).thenReturn(Collections.emptyList());
+        lenient().when(vehicleRepository.findAll()).thenReturn(Collections.emptyList());
         lenient().when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
     }
 
@@ -120,5 +120,63 @@ class VehicleExcelImportServiceTest {
 
         assertEquals(0, result.getInserted());
         assertEquals(2, result.getSkipped());
+    }
+
+    @Test
+    @DisplayName("Planilha WG: reimportar veículo soft-deleted deve limpar deletedAt, reativar status e contabilizar totalRows")
+    void testWgSheetRestoresSoftDeletedVehicle() throws IOException {
+        UUID companyId = UUID.fromString("a2657280-ce71-4e6d-8e4e-3fea256269f4");
+        when(tenantSecurityValidator.getEffectiveCompanyId(companyId)).thenReturn(companyId);
+        when(vehicleRepository.findByCompanyId(companyId)).thenReturn(Collections.emptyList());
+
+        Vehicle softDeleted = new Vehicle();
+        softDeleted.setId(UUID.randomUUID());
+        softDeleted.setPlate("QUA3506");
+        softDeleted.setStatus(Vehicle.VehicleStatus.INACTIVE);
+        softDeleted.setDeletedAt(java.time.LocalDateTime.now().minusDays(1));
+        softDeleted.setCompanyId(companyId);
+
+        when(vehicleRepository.findByPlateRawScoped("QUA3506", companyId)).thenReturn(Optional.of(softDeleted));
+        when(vehicleRepository.save(any(Vehicle.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Workbook workbook = new XSSFWorkbook();
+        Sheet sheet = workbook.createSheet("Frota");
+        sheet.createRow(0).createCell(0).setCellValue("APOIO");
+        Row header = sheet.createRow(1);
+        header.createCell(1).setCellValue("FROTA");
+        header.createCell(2).setCellValue("PLACA");
+        header.createCell(3).setCellValue("ANO");
+        header.createCell(4).setCellValue("CAP.");
+        header.createCell(5).setCellValue("MARCA");
+        header.createCell(6).setCellValue("MODELO");
+        header.createCell(7).setCellValue("RENAVAM");
+        header.createCell(8).setCellValue("CHASSIS");
+
+        Row data = sheet.createRow(2);
+        data.createCell(1).setCellValue("01");
+        data.createCell(2).setCellValue("QUA3506");
+        data.createCell(3).setCellValue("2020");
+        data.createCell(4).setCellValue("3");
+        data.createCell(5).setCellValue("HYUNDAI");
+        data.createCell(6).setCellValue("HR HDB");
+        data.createCell(7).setCellValue("01194459550");
+        data.createCell(8).setCellValue("95PZBN7KPLB083704");
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        workbook.write(out);
+        workbook.close();
+
+        MockMultipartFile file = new MockMultipartFile("file", "wg.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", out.toByteArray());
+
+        ImportResultDto result = importService.importVehiclesFromExcel(file, companyId);
+
+        assertEquals(1, result.getTotalRows());
+        assertEquals(0, result.getInserted());
+        assertEquals(1, result.getUpdated());
+        assertNull(softDeleted.getDeletedAt(), "deletedAt deve ser limpo na reimportação");
+        assertEquals(Vehicle.VehicleStatus.ACTIVE, softDeleted.getStatus());
+        assertEquals(companyId, softDeleted.getCompanyId());
+        verify(vehicleRepository).save(softDeleted);
     }
 }

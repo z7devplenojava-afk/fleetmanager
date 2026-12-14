@@ -23,6 +23,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { companyService } from '@/services/companyService';
 import fleetService from '@/services/fleetService';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface ImportResult {
   totalRows: number;
@@ -36,6 +37,7 @@ export const ImportarVeiculosExcel: React.FC = () => {
   const { toast } = useToast();
   const { user, empresa, hasRole } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -149,6 +151,8 @@ export const ImportarVeiculosExcel: React.FC = () => {
       const targetCompanyId = selectedCompanyId || user?.companyId || empresa?.id || undefined;
       const data = await fleetService.importVehiclesExcel(file, targetCompanyId);
       setResult(data);
+      // Descarta cache do React Query para que /frota busque a frota recém-importada no servidor
+      await queryClient.invalidateQueries({ queryKey: ['vehicles'] });
 
       toast({
         title: "Importação Concluída com Sucesso!",

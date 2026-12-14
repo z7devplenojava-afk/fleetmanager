@@ -863,6 +863,7 @@ class FleetService {
         'Content-Type': 'multipart/form-data',
       },
     });
+    this.invalidateVehiclesCache();
     return response.data;
   }
 }

@@ -34,7 +34,8 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
     List<Vehicle> findAllRawByIdIn(@Param("ids") java.util.Collection<UUID> ids);
 
     @Query(value = "SELECT * FROM vehicles WHERE UPPER(REPLACE(REPLACE(plate, '-', ''), ' ', '')) = UPPER(REPLACE(REPLACE(:plate, '-', ''), ' ', '')) " +
-            "AND (CAST(:companyId AS uuid) IS NULL OR company_id = CAST(:companyId AS uuid)) LIMIT 1", nativeQuery = true)
+            "AND (CAST(:companyId AS uuid) IS NULL OR company_id = CAST(:companyId AS uuid)) " +
+            "ORDER BY (deleted_at IS NULL) DESC, updated_at DESC NULLS LAST LIMIT 1", nativeQuery = true)
     Optional<Vehicle> findByPlateRawScoped(@Param("plate") String plate, @Param("companyId") UUID companyId);
 
     @Query(value = "SELECT * FROM vehicles WHERE UPPER(REPLACE(REPLACE(plate, '-', ''), ' ', '')) = UPPER(REPLACE(REPLACE(:plate, '-', ''), ' ', '')) LIMIT 1", nativeQuery = true)
