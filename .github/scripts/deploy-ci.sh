@@ -14,12 +14,22 @@ if [ -f /var/www/fluxbus/docker-compose.yml ]; then
 fi
 
 cd /var/www/fluxbus/ci
+if [ -z "$(swapon --show --noheadings 2>/dev/null)" ] && [ "$(df -Pm / | awk 'NR==2{print $4}')" -ge 10240 ]; then
+  echo "⚙️ Configurando swap de 4G para estabilidade da VPS..."
+  (fallocate -l 4G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=4096) 2>/dev/null || true
+  if [ -f /swapfile ]; then
+    chmod 600 /swapfile
+    mkswap /swapfile >/dev/null 2>&1 || true
+    swapon /swapfile 2>/dev/null || true
+    sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
+    grep -q '^/swapfile ' /etc/fstab 2>/dev/null || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  fi
+fi
 echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
 docker network create z7network 2>/dev/null || true
 docker compose -f docker-compose.ci.yml down --remove-orphans 2>/dev/null || true
-# Limpar imagens antigas e camadas em cache para evitar 'no space left on device'
-docker system prune -af --filter "until=6h" 2>/dev/null || true
-docker image prune -af 2>/dev/null || true
+# Limpar imagens antigas e camadas em cache sem remover containers parados de outros stacks
+docker image prune -af --filter "until=24h" 2>/dev/null || true
 docker builder prune -af 2>/dev/null || true
 for i in 1 2 3; do
   docker pull z7design/fluxbus-backend:ci && \
@@ -30,7 +40,7 @@ done
 
 # Iniciar banco antes do backend para remover registros de migracao
 # com falha (PostgreSQL faz rollback, mas o Flyway mantem a linha).
-docker compose -f docker-compose.ci.yml up -d postgres-ci
+docker compose -f docker-compose.ci.yml up -d postgres-ci redis-ci
 docker exec fluxbus-db-ci sh -c 'until pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1; do sleep 1; done'
 docker exec fluxbus-db-ci sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT pg_advisory_unlock_all(); DELETE FROM flyway_schema_history WHERE success = false;"' || true
 
