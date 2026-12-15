@@ -27,6 +27,7 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    mem_limit: 512m
 
   # ========================================
   # REDIS CACHE PROD
@@ -47,6 +48,7 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    mem_limit: 128m
 
   # ========================================
   # BACKEND API PROD
@@ -103,6 +105,7 @@ services:
       retries: 10
       start_period: 240s
     restart: unless-stopped
+    mem_limit: 1152m
 
   # ========================================
   # WHATSAPP SERVICE (Evolution API) PROD
@@ -133,6 +136,7 @@ services:
     networks:
       - fluxbus-prod-network
     restart: unless-stopped
+    mem_limit: 512m
 
   # ========================================
   # ASTRACALLS PROD (WhatsApp / whatsmeow)
@@ -156,6 +160,7 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    mem_limit: 256m
 
   astracalls-prod:
     image: z7design/fluxbus-astracalls:prod
@@ -176,6 +181,7 @@ services:
       - fluxbus-prod-network
       - z7network
     restart: unless-stopped
+    mem_limit: 256m
 
   # ========================================
   # FRONTEND PROD
@@ -199,6 +205,7 @@ services:
       retries: 3
       start_period: 30s
     restart: unless-stopped
+    mem_limit: 128m
 
 # ========================================
 # VOLUMES PROD

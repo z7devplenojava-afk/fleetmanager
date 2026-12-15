@@ -28,6 +28,7 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    mem_limit: 512m
 
   # ========================================
   # REDIS CACHE DEV
@@ -48,6 +49,7 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    mem_limit: 128m
 
   # ========================================
   # BACKEND API DEV
@@ -77,6 +79,8 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD_DEV:-devredispass}
       JWT_SECRET: ${JWT_SECRET_DEV:?JWT_SECRET_DEV is required}
+      # JVM Memory Optimization (evita OOM Killer na VPS)
+      JAVA_OPTS: "-Xms256m -Xmx768m -XX:+UseG1GC -XX:+UseStringDeduplication -Djava.security.egd=file:/dev/./urandom"
       # Email Configuration
       MAIL_HOST: ${MAIL_HOST:-186.209.113.105}
       MAIL_PORT: ${MAIL_PORT:-465}
@@ -108,6 +112,7 @@ services:
       retries: 10
       start_period: 240s
     restart: unless-stopped
+    mem_limit: 1152m
 
   # ========================================
   # WHATSAPP SERVICE (Baileys) DEV
@@ -131,6 +136,7 @@ services:
     networks:
       - fluxbus-dev-network
     restart: unless-stopped
+    mem_limit: 512m
     shm_size: 256mb
 
   # ========================================
@@ -155,6 +161,7 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    mem_limit: 256m
 
   astracalls-dev:
     image: z7design/fluxbus-astracalls:dev
@@ -175,6 +182,7 @@ services:
       - fluxbus-dev-network
       - z7network
     restart: unless-stopped
+    mem_limit: 256m
 
   # ========================================
   # FRONTEND DEV
@@ -198,6 +206,7 @@ services:
       retries: 3
       start_period: 30s
     restart: unless-stopped
+    mem_limit: 128m
 
 # ========================================
 # VOLUMES DEV

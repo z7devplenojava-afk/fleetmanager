@@ -35,10 +35,18 @@ docker exec fluxbus-db-ci sh -c 'until pg_isready -U "$POSTGRES_USER" -d "$POSTG
 docker exec fluxbus-db-ci sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT pg_advisory_unlock_all(); DELETE FROM flyway_schema_history WHERE success = false;"' || true
 
 docker compose -f docker-compose.ci.yml up -d --force-recreate --remove-orphans || {
-  echo "❌ Falha ao subir containers no CI. Logs do backend:"
+  echo "❌ Falha ao subir containers no CI. Estado do host e logs:"
+  free -m || true
+  df -h / || true
+  docker ps -a || true
   docker logs fluxbus-backend-ci --tail 100 || true
   echo "Logs do frontend:"
   docker logs fluxbus-frontend-ci --tail 50 || true
   exit 1
 }
+if ! docker ps --format '{{.Names}}' | grep -qx traefik; then
+  docker start traefik 2>/dev/null || {
+    [ -f /var/www/fluxbus/traefik/docker-compose.yml ] && docker compose -f /var/www/fluxbus/traefik/docker-compose.yml up -d
+  } || true
+fi
 docker compose -f docker-compose.ci.yml ps

@@ -10,11 +10,18 @@ docker builder prune -af 2>/dev/null || true
 docker compose pull
 docker compose down --remove-orphans || true
 docker compose up -d --force-recreate --remove-orphans || {
-  echo "❌ Falha ao subir containers no PROD. Logs do backend:"
+  echo "❌ Falha ao subir containers no PROD. Estado do host e logs:"
+  free -m || true
+  df -h / || true
+  docker ps -a || true
   docker logs fluxbus-backend-prod --tail 100 || true
   echo "Logs da Evolution API:"
   docker logs fluxbus-evolution-api-prod --tail 50 || true
   exit 1
 }
+if ! docker ps --format '{{.Names}}' | grep -qx traefik; then
+  docker start traefik 2>/dev/null || {
+    [ -f /var/www/fluxbus/traefik/docker-compose.yml ] && docker compose -f /var/www/fluxbus/traefik/docker-compose.yml up -d
+  } || true
+fi
 docker compose ps
-docker restart traefik 2>/dev/null || true
