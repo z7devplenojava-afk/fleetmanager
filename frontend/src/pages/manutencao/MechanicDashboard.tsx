@@ -37,8 +37,10 @@ import {
   Check,
   Eye,
   X,
-  MapPin
+  MapPin,
+  Package
 } from "lucide-react";
+import { StandaloneRequisitionModal } from "@/components/stock/StandaloneRequisitionModal";
 import fleetWorkOrderService, {
   FleetWorkOrder,
   WorkOrderStatus,
@@ -61,6 +63,11 @@ export default function MechanicDashboard() {
   const [activeTab, setActiveTab] = useState<ViewTab>('all');
   const [selectedWorkOrder, setSelectedWorkOrder] = useState<FleetWorkOrder | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [requisitionModalState, setRequisitionModalState] = useState<{
+    open: boolean;
+    workOrderId?: string;
+    vehicleId?: string;
+  }>({ open: false });
 
   // Filtros da aba de Relatório
   const [reportStartDate, setReportStartDate] = useState('');
@@ -536,6 +543,26 @@ export default function MechanicDashboard() {
                   </div>
 
                   <div className="flex items-center gap-1.5 ml-auto">
+                    {wo.status !== WorkOrderStatus.COMPLETED && wo.status !== WorkOrderStatus.CANCELLED && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRequisitionModalState({
+                            open: true,
+                            workOrderId: wo.id,
+                            vehicleId: wo.vehicleId,
+                          });
+                        }}
+                        className="h-7 px-2 text-xs border-amber-700/80 bg-amber-950/40 text-amber-300 hover:text-white hover:bg-amber-900/60 rounded-lg font-medium"
+                        title="Criar Requisição de Peças ao Almoxarifado vinculada a esta O.S."
+                      >
+                        <Package className="w-3 h-3 mr-1 text-amber-400" />
+                        Peças
+                      </Button>
+                    )}
+
                     <Button
                       size="sm"
                       variant="outline"
@@ -608,6 +635,16 @@ export default function MechanicDashboard() {
                 </button>
               )}
             </div>
+
+            <Button
+              size="sm"
+              onClick={() => setRequisitionModalState({ open: true })}
+              className="bg-amber-600 hover:bg-amber-500 text-white h-8 text-xs font-semibold shrink-0"
+              title="Criar Requisição de Peças ao Almoxarifado informando o número da OS"
+            >
+              <Package className="w-3.5 h-3.5 sm:mr-1.5" />
+              <span className="hidden sm:inline">Requisição de Peças</span>
+            </Button>
 
             <Button
               variant="outline"
@@ -1003,6 +1040,21 @@ export default function MechanicDashboard() {
             }}
           />
         )}
+
+        {/* Modal de Requisição de Peças ao Almoxarifado com vínculo obrigatório de OS */}
+        <StandaloneRequisitionModal
+          open={requisitionModalState.open}
+          onOpenChange={(open) => setRequisitionModalState((prev) => ({ ...prev, open }))}
+          initialWorkOrderId={requisitionModalState.workOrderId}
+          initialVehicleId={requisitionModalState.vehicleId}
+          requireWorkOrder={true}
+          defaultDeductImmediately={false}
+          onSuccess={() => {
+            queryClient.invalidateQueries({ queryKey: ['mechanic-work-orders'] });
+            queryClient.invalidateQueries({ queryKey: ['material-requisitions'] });
+            refetch();
+          }}
+        />
       </div>
     </StandardLayout>
   );

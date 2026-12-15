@@ -90,6 +90,27 @@ public class MaterialRequisitionController {
         }
     }
 
+    @GetMapping("/by-vehicle/{vehicleId}")
+    @Operation(summary = "Lista todas as requisições de material vinculadas a um veículo (diretas ou via OS)")
+    public ResponseEntity<List<MaterialRequisitionDTO>> getByVehicleId(@PathVariable("vehicleId") String vehicleId) {
+        if (vehicleId == null || vehicleId.trim().isEmpty()) {
+            return ResponseEntity.ok(List.of());
+        }
+        UUID vehId;
+        try {
+            vehId = UUID.fromString(vehicleId.trim());
+        } catch (IllegalArgumentException e) {
+            log.debug("vehicleId fornecido não é um UUID válido: {}", vehicleId);
+            return ResponseEntity.ok(List.of());
+        }
+        try {
+            return ResponseEntity.ok(requisitionService.getRequisitionsByVehicleId(vehId));
+        } catch (Exception e) {
+            log.warn("Erro ao buscar requisições por veículo {}: {}", vehicleId, e.getMessage());
+            return ResponseEntity.ok(List.of());
+        }
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Busca detalhes de uma requisição")
     public ResponseEntity<MaterialRequisitionDTO> getById(@PathVariable("id") UUID id) {

@@ -58,6 +58,17 @@ export interface StandaloneRequisitionModalProps {
   initialStockItemId?: string;
   /** Permite vincular opcionalmente a uma OS */
   allowWorkOrderLink?: boolean;
+  /** ID de OS pré-selecionado (ex: ao abrir pela Área do Mecânico) */
+  initialWorkOrderId?: string;
+  /** ID do veículo pré-selecionado */
+  initialVehicleId?: string;
+  /** Exige informar o número da Ordem de Serviço */
+  requireWorkOrder?: boolean;
+  /** Valor inicial do toggle de baixa imediata no estoque */
+  defaultDeductImmediately?: boolean;
+  /** Título e descrição customizados do modal */
+  modalTitle?: string;
+  modalDescription?: string;
 }
 
 interface UnifiedCatalogItem {
@@ -100,6 +111,12 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
   initialBattery = null,
   initialStockItemId,
   allowWorkOrderLink = true,
+  initialWorkOrderId,
+  initialVehicleId,
+  requireWorkOrder = false,
+  defaultDeductImmediately,
+  modalTitle,
+  modalDescription,
 }) => {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -261,6 +278,14 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
         setWorkOrders(safeWos);
         setDepartments(safeDepts.length > 0 ? safeDepts : FALLBACK_DEPARTMENTS);
 
+        if (initialWorkOrderId) {
+          const matchedWo = safeWos.find((w) => w.id === initialWorkOrderId);
+          const resolvedVehId = matchedWo?.vehicle?.id || matchedWo?.vehicleId || initialVehicleId;
+          if (resolvedVehId) {
+            setSelectedVehicleId(resolvedVehId);
+          }
+        }
+
         // Selecionar primeiro departamento do banco se ainda não escolhido
         setOriginDepartment((prev) => {
           if (prev) return prev;
@@ -368,13 +393,13 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     setWoDropdownOpen(false);
     setDeptSearch('');
     setDeptDropdownOpen(false);
-    setSelectedWorkOrderId('');
-    setSelectedVehicleId(initialBattery?.vehicleId || '');
+    setSelectedWorkOrderId(initialWorkOrderId || '');
+    setSelectedVehicleId(initialVehicleId || initialBattery?.vehicleId || '');
     setUrgency('NORMAL');
-    setOriginDepartment('');
+    setOriginDepartment(requireWorkOrder ? 'Operacional / Manutenção' : '');
     setReceivedByName((user as any)?.name || (user as any)?.username || '');
     setDeliveryNotes('');
-    setDeductImmediately(true);
+    setDeductImmediately(defaultDeductImmediately !== undefined ? defaultDeductImmediately : !requireWorkOrder);
 
     if (initialBattery) {
       const label = [
@@ -402,7 +427,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
       setUnit('UN');
       setJustification('');
     }
-  }, [open, initialBattery, initialStockItemId, user]);
+  }, [open, initialBattery, initialStockItemId, initialWorkOrderId, initialVehicleId, requireWorkOrder, defaultDeductImmediately, user]);
 
   // Lista combinada e filtrada (sem acento) de itens do estoque
   const filteredCatalogItems = useMemo(() => {
@@ -504,6 +529,14 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (requireWorkOrder && !selectedWorkOrderId) {
+      toast({
+        title: 'Número da OS obrigatório',
+        description: 'Informe ou selecione o número da Ordem de Serviço para vincular a requisição ao histórico do veículo.',
+        variant: 'destructive',
+      });
+      return;
+    }
     if (!itemName.trim()) {
       toast({
         title: 'Campo obrigatório',
@@ -558,7 +591,9 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
           : 'Requisição enviada ao Almoxarifado!',
         description: deductImmediately
           ? `Requisição ${created.requisitionNumber} concluída com baixa automática no saldo de estoque.`
-          : `Requisição ${created.requisitionNumber} registrada na aba Requisições Avulsas do Almoxarifado.`,
+          : selectedWorkOrder
+          ? `Requisição ${created.requisitionNumber} vinculada à OS #${selectedWorkOrder.osNumber || selectedWorkOrder.id.slice(0, 8)} e ao histórico do veículo.`
+          : `Requisição ${created.requisitionNumber} registrada no Almoxarifado.`,
       });
 
       window.dispatchEvent(new CustomEvent('stock-data-changed'));
@@ -585,10 +620,12 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             ) : (
               <ClipboardList className="h-5 w-5 text-seguranca-yellow" />
             )}
-            {initialBattery ? 'Requisição Avulsa de Bateria' : 'Nova Requisição Avulsa ao Almoxarifado'}
+            {modalTitle || (initialBattery ? 'Requisição Avulsa de Bateria' : requireWorkOrder ? 'Requisição de Peças ao Almoxarifado (OS)' : 'Nova Requisição Avulsa ao Almoxarifado')}
           </DialogTitle>
           <DialogDescription className="text-gray-400 text-xs">
-            Solicite baterias ou qualquer material do estoque sem necessidade obrigatória de OS. Toda requisição é listada no Almoxarifado e atualiza o saldo de estoque.
+            {modalDescription || (requireWorkOrder
+              ? 'Informe o número da Ordem de Serviço (OS) e as peças necessárias. Toda requisição vinculada à OS fica registrada no Almoxarifado e no Histórico do Veículo.'
+              : 'Solicite baterias ou qualquer material do estoque sem necessidade obrigatória de OS. Toda requisição é listada no Almoxarifado e atualiza o saldo de estoque.')}
           </DialogDescription>
         </DialogHeader>
 
@@ -904,12 +941,12 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             </div>
 
             {/* Ordem de Serviço (OS) */}
-            {allowWorkOrderLink && (
+            {(allowWorkOrderLink || requireWorkOrder) && (
               <div ref={woBoxRef} className="relative">
                 <div className="flex items-center justify-between mb-1">
                   <Label className="text-xs text-gray-300 flex items-center gap-1.5">
                     <Wrench className="h-3.5 w-3.5 text-amber-400" />
-                    Ordem de Serviço / OS (Opcional)
+                    {requireWorkOrder ? 'Ordem de Serviço / Número da OS *' : 'Ordem de Serviço / OS (Opcional)'}
                   </Label>
                   <span className="text-[10px] text-gray-400">{workOrders.length} OS(s)</span>
                 </div>
@@ -930,7 +967,9 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
                       setWoSearch(e.target.value);
                       setWoDropdownOpen(true);
                     }}
-                    placeholder="✦ Requisição Avulsa (Sem OS) — clique p/ buscar OS"
+                    placeholder={requireWorkOrder
+                      ? 'Informe ou busque o número da OS (ex: OS-2026-000032)...'
+                      : '✦ Requisição Avulsa (Sem OS) — clique p/ buscar OS'}
                     className="pr-12 bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9"
                   />
                   <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
@@ -939,7 +978,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
                         type="button"
                         onClick={() => handleSelectWorkOrder(null)}
                         className="p-0.5 text-gray-400 hover:text-white"
-                        title="Deixar como Requisição Avulsa"
+                        title={requireWorkOrder ? 'Limpar seleção da OS' : 'Deixar como Requisição Avulsa'}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -956,13 +995,15 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
 
                 {woDropdownOpen && (
                   <div className="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-600 bg-seguranca-black shadow-2xl divide-y divide-gray-800">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectWorkOrder(null)}
-                      className="w-full text-left px-3 py-2 text-xs text-emerald-300 font-medium hover:bg-gray-800"
-                    >
-                      ✦ Requisição Avulsa (Sem Ordem de Serviço)
-                    </button>
+                    {!requireWorkOrder && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectWorkOrder(null)}
+                        className="w-full text-left px-3 py-2 text-xs text-emerald-300 font-medium hover:bg-gray-800"
+                      >
+                        ✦ Requisição Avulsa (Sem Ordem de Serviço)
+                      </button>
+                    )}
                     {loadingRefs && filteredWorkOrders.length === 0 ? (
                       <div className="px-3 py-3 text-center text-xs text-gray-400">Carregando OSs...</div>
                     ) : filteredWorkOrders.length === 0 ? (

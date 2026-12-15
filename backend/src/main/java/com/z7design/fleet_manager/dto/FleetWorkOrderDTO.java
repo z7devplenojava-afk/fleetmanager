@@ -118,6 +118,7 @@ public class FleetWorkOrderDTO {
     private String executionStartJustification;
 
     private String notes;
+    private List<String> clearedFields;
     private List<WorkOrderItemDTO> items;
     private List<FleetWorkOrderChecklistDTO> checklistItems;
     private List<String> photoAttachments;

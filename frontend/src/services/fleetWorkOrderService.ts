@@ -188,6 +188,7 @@ export interface FleetWorkOrder {
 
     // Motivo da parada
     stopReason?: string;
+    clearedFields?: string[];
 
     // Custos separados
     laborCost?: number;

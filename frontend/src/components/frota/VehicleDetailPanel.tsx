@@ -10,7 +10,7 @@ import {
   Gauge, ClipboardList, CircleDot, Hash, Plus, Bus, DoorOpen,
   Wifi, Camera, Accessibility, Thermometer, Route, Settings,
   CreditCard, UserCheck, QrCode, Droplets, MoreHorizontal, Pencil,
-  Trash2, Copy, RefreshCw, Search
+  Trash2, Copy, RefreshCw, Search, Package
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -42,6 +42,7 @@ import { generateFleetWorkOrderPDFBlob } from '@/utils/fleetWorkOrderPDFGenerato
 import maintenanceService from '@/services/maintenanceService';
 import fleetService from '@/services/fleetService';
 import fleetWorkOrderService, { FleetWorkOrder, VehicleMaintenanceRanking } from '@/services/fleetWorkOrderService';
+import { materialRequisitionService, MaterialRequisition } from '@/services/materialRequisitionService';
 import tireService, { Tire } from '@/services/tireService';
 import { vehicleDocumentService, VehicleDocument, VehicleDocumentType } from '@/services/vehicleDocumentService';
 import workPostService from '@/services/workPostService';
@@ -237,6 +238,7 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
   const [fuelRecords, setFuelRecords] = useState<any[]>([]);
   const [fines, setFines] = useState<any[]>([]);
   const [maintenances, setMaintenances] = useState<any[]>([]);
+  const [vehicleRequisitions, setVehicleRequisitions] = useState<MaterialRequisition[]>([]);
   const [workPost, setWorkPost] = useState<WorkPostInfo | null>(null);
   const [lavajatoRecords, setLavajatoRecords] = useState<LavajatoServiceRecord[]>([]);
   const [cleaningOrders, setCleaningOrders] = useState<VehicleCleaningOrder[]>([]);
@@ -253,7 +255,7 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
     if (!isOpen || !veiculo?.id) return;
     setLoading(true);
     try {
-      const [v, wos, rk, tiresData, docs, fuel, fineList, maint, wp, lavs, cleans] = await Promise.all([
+      const [v, wos, rk, tiresData, docs, fuel, fineList, maint, wp, lavs, cleans, reqs] = await Promise.all([
         fleetService.getVehicle(veiculo.id).catch(() => null),
         fleetWorkOrderService.findAll().catch(() => []),
         fleetWorkOrderService.getVehicleRanking().catch(() => []),
@@ -267,6 +269,7 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
           : Promise.resolve(null),
         lavajatoService.list({ vehicleId: veiculo.id }).catch(() => []),
         vehicleCleaningService.list({ vehicleId: veiculo.id } as any).catch(() => []),
+        materialRequisitionService.listByVehicle(veiculo.id).catch(() => []),
       ]);
 
       setDetail(v as VehicleDetail | null);
@@ -277,6 +280,7 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
       setFuelRecords(fuel || []);
       setFines(fineList || []);
       setMaintenances(maint || []);
+      setVehicleRequisitions(reqs || []);
       setWorkPost(wp as WorkPostInfo | null);
       setLavajatoRecords(lavs || []);
       setCleaningOrders(cleans || []);
@@ -998,6 +1002,7 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
                     <Badge className="bg-blue-700">{workOrders.length} OS registradas</Badge>
                     <Badge className="bg-green-700">{workOrders.filter(o => o.status === 'COMPLETED').length} concluídas</Badge>
                     <Badge className="bg-yellow-600">{openOrders} abertas</Badge>
+                    <Badge className="bg-amber-700">{vehicleRequisitions.length} requisições de peças</Badge>
                     <Badge className="bg-gray-700">{maintenances.length} manutenções</Badge>
                     <Button
                       size="sm"
@@ -1009,10 +1014,10 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
                     </Button>
                   </div>
 
-                  {workOrders.length === 0 && maintenances.length === 0 ? (
+                  {workOrders.length === 0 && maintenances.length === 0 && vehicleRequisitions.length === 0 ? (
                     <Alert className="bg-seguranca-graphite border-gray-600">
                       <AlertDescription className="text-sm text-gray-400">
-                        Nenhuma ordem de serviço ou manutenção registrada para este veículo.
+                        Nenhuma ordem de serviço, requisição de peças ou manutenção registrada para este veículo.
                       </AlertDescription>
                     </Alert>
                   ) : (
@@ -1020,13 +1025,20 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
                       {workOrders.length > 0 && (
                         <div className="space-y-2">
                           <h4 className="text-sm font-semibold text-seguranca-lightgray flex items-center gap-2">
-                            <ClipboardList className="h-4 w-4 text-seguranca-yellow" /> Ordens de Serviço Executadas
+                            <ClipboardList className="h-4 w-4 text-seguranca-yellow" /> Ordens de Serviço e Serviços Realizados ({workOrders.length})
                           </h4>
-                          {workOrders.map((wo) => (
+                          {workOrders.map((wo) => {
+                            const reqsOfOs = vehicleRequisitions.filter((r) => r.workOrderId === wo.id);
+                            return (
                             <div key={wo.id} className="bg-seguranca-graphite border border-gray-600 rounded-lg p-3 sm:p-4">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className="font-mono font-semibold text-seguranca-yellow text-sm">{wo.osNumber || wo.id.slice(0, 8)}</span>
+                                  {wo.maintenanceType && (
+                                    <Badge variant="outline" className="border-sky-700 text-sky-300 text-[10px]">
+                                      {wo.maintenanceType}
+                                    </Badge>
+                                  )}
                                   <Badge variant={wo.status === 'COMPLETED' ? 'default' : wo.status === 'IN_PROGRESS' ? 'secondary' : 'outline'}
                                     className={wo.status === 'COMPLETED' ? 'bg-green-700' : wo.status === 'IN_PROGRESS' ? 'bg-yellow-600' : 'border-gray-600 text-gray-300'}>
                                     {wo.status?.replace('_', ' ') || '—'}
@@ -1034,6 +1046,11 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
                                   {wo.priority && (
                                     <Badge variant="outline" className={`border-gray-600 ${wo.priority === 'URGENT' ? 'text-red-400' : wo.priority === 'HIGH' ? 'text-orange-400' : 'text-gray-300'}`}>
                                       {wo.priority}
+                                    </Badge>
+                                  )}
+                                  {reqsOfOs.length > 0 && (
+                                    <Badge className="bg-amber-900/70 text-amber-200 border border-amber-700/60 text-[10px]">
+                                      <Package className="h-2.5 w-2.5 mr-1" /> {reqsOfOs.length} req. peças
                                     </Badge>
                                   )}
                                 </div>
@@ -1094,7 +1111,17 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
                                 <MiniStat label="Custo peças" value={fmtCurrency(wo.partsCost)} />
                                 <MiniStat label="Custo total" value={fmtCurrency(wo.totalCost)} strong />
                               </div>
-                              {wo.notes && <p className="text-xs text-gray-400 mt-2">{wo.notes}</p>}
+                              {(wo.anomaliesDescription || wo.stopReason) && (
+                                <p className="text-xs text-gray-300 mt-2">
+                                  <strong className="text-gray-400">Defeito / Solicitado:</strong> {wo.anomaliesDescription || wo.stopReason}
+                                </p>
+                              )}
+                              {wo.maintenancePerformed && (
+                                <p className="text-xs text-emerald-300 mt-1.5">
+                                  <strong className="text-emerald-400">Serviço Realizado:</strong> {wo.maintenancePerformed}
+                                </p>
+                              )}
+                              {wo.notes && <p className="text-xs text-gray-400 mt-1.5">{wo.notes}</p>}
                               {wo.items && wo.items.length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-1">
                                   {wo.items.slice(0, 6).map((item: any, i) => (
@@ -1105,8 +1132,60 @@ const VehicleDetailPanel: React.FC<VehicleDetailPanelProps> = ({ veiculo, isOpen
                                   {wo.items.length > 6 && <span className="text-[10px] text-gray-500">+{wo.items.length - 6}</span>}
                                 </div>
                               )}
+                              {reqsOfOs.length > 0 && (
+                                <div className="mt-2.5 pt-2 border-t border-gray-700/80 space-y-1">
+                                  <p className="text-[11px] font-semibold text-amber-300 flex items-center gap-1">
+                                    <Package className="h-3 w-3" /> Requisições ao Almoxarifado desta OS:
+                                  </p>
+                                  {reqsOfOs.map((req) => (
+                                    <div key={req.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-black/30 px-2.5 py-1.5 rounded border border-gray-700/60">
+                                      <span className="text-gray-200">
+                                        <span className="font-mono text-amber-300 mr-1.5">{req.requisitionNumber}</span>
+                                        {req.itemName} ({req.quantity} {req.unit})
+                                      </span>
+                                      <span className="text-gray-400">
+                                        {req.statusDescription || req.status} · {fmtDate(req.createdAt)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                          ))}
+                          );
+                          })}
+                        </div>
+                      )}
+
+                      {vehicleRequisitions.length > 0 && (
+                        <div className="space-y-2">
+                          <h4 className="text-sm font-semibold text-seguranca-lightgray flex items-center gap-2 pt-2">
+                            <Package className="h-4 w-4 text-amber-400" /> Histórico de Requisições de Peças ao Almoxarifado ({vehicleRequisitions.length})
+                          </h4>
+                          <div className="space-y-2">
+                            {vehicleRequisitions.map((req) => (
+                              <div key={req.id} className="bg-seguranca-graphite border border-gray-600 rounded-lg p-3 text-xs space-y-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono font-bold text-amber-300">{req.requisitionNumber}</span>
+                                    <Badge variant="outline" className="border-sky-700/70 text-sky-300 text-[10px]">
+                                      {req.workOrderNumber ? `OS #${req.workOrderNumber}` : 'Avulsa'}
+                                    </Badge>
+                                    <Badge className="bg-gray-700 text-gray-200 text-[10px]">
+                                      {req.statusDescription || req.status}
+                                    </Badge>
+                                  </div>
+                                  <span className="text-gray-400">{fmtDate(req.createdAt)}</span>
+                                </div>
+                                <div className="text-gray-200 font-medium">
+                                  {req.itemCode ? `[${req.itemCode}] ` : ''}{req.itemName} — <span className="text-amber-200">{req.quantity} {req.unit}</span>
+                                </div>
+                                <div className="text-gray-400 flex flex-wrap gap-3">
+                                  {req.requesterName && <span>Solicitante: {req.requesterName}</span>}
+                                  {req.justification && <span className="truncate max-w-md">Motivo: {req.justification}</span>}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
 

@@ -165,46 +165,50 @@
       width: 28%;
     }
 
-    /* Checklist 2 Colunas */
-    table.checklist-grid-table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 2px;
-    }
-
+    /* Checklist em Coluna Única — 3 Colunas (Descrição | Situação | Observações) */
     table.checklist-table {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
       margin-bottom: 0;
+      border: 1px solid #222222;
     }
 
     table.checklist-table th {
-      background-color: #333;
-      color: #fff;
+      background-color: #f3f4f6;
+      color: #111111;
       padding: 3px 5px;
-      font-size: 11.5px;
+      font-size: 8px;
+      font-weight: bold;
       text-transform: uppercase;
       text-align: left;
+      border: 1px solid #222222;
     }
 
     table.checklist-table td {
-      padding: 3px 4px;
-      border-bottom: 1px solid #e0e0e0;
-      font-size: 11.5px;
+      padding: 2.5px 5px;
+      border: 1px solid #222222;
+      font-size: 8.5px;
+      font-weight: normal;
       line-height: 1.25;
+      vertical-align: middle;
+      word-wrap: break-word;
+    }
+
+    table.checklist-table tr {
+      page-break-inside: avoid;
     }
 
     .group-header-row td.group-header-cell {
-      background-color: #24292e;
-      color: #ffffff;
-      font-size: 11.5px;
+      background-color: #f3f4f6;
+      color: #111111;
+      font-size: 9px;
       font-weight: bold;
+      text-align: center;
       text-transform: uppercase;
-      letter-spacing: 0.3px;
-      padding: 3.5px 6px;
-      border-top: 1.5px solid #1f2937;
-      border-bottom: 1px solid #374151;
-      border-left: 3.5px solid #2e7d32;
+      letter-spacing: 0.2px;
+      padding: 3px 6px;
+      border: 1px solid #222222;
     }
 
     .group-dot {
@@ -275,16 +279,16 @@
     }
 
     .item-desc {
-      font-size: 11.5px;
-      color: #222;
-      font-weight: 500;
+      font-size: 8.5px;
+      color: #111111;
+      font-weight: normal;
     }
 
     .item-obs {
-      font-size: 10px;
-      color: #c62828;
-      font-style: italic;
-      margin-top: 2px;
+      font-size: 7.5px;
+      color: #444444;
+      font-weight: normal;
+      margin-top: 1px;
     }
 
     .badge-status {
@@ -343,7 +347,51 @@
     }
 
     .secao-checklist {
-      page-break-inside: avoid;
+      margin-bottom: 4px;
+    }
+
+    .check-ok-text {
+      display: inline-block;
+      font-size: 8px;
+      font-weight: bold;
+      color: #111111;
+      letter-spacing: 0.2px;
+      line-height: 13px;
+      vertical-align: middle;
+    }
+
+    table.reparos-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      border: 1.2px solid #222;
+    }
+
+    table.reparos-table th {
+      background-color: #f3f4f6;
+      color: #111111;
+      font-size: 9px;
+      font-weight: bold;
+      text-align: center;
+      text-transform: uppercase;
+      padding: 4px 6px;
+      border: 1px solid #222;
+    }
+
+    table.reparos-table td.reparo-line {
+      height: 15px;
+      padding: 2px 6px;
+      border-bottom: 1px solid #333;
+      border-left: 1px solid #222;
+      border-right: 1px solid #222;
+      font-size: 8.5px;
+      color: #222222;
+    }
+
+    table.reparos-table td.reparo-line.filled {
+      font-weight: bold;
+      font-style: italic;
+      color: #1b5e20;
     }
 
     table.itens-table {
@@ -486,7 +534,7 @@
       border: 1px solid #d0d0d0;
       border-radius: 4px;
       padding: 2px;
-      background-color: #fafafa;
+      background-color: #ffffff;
       text-align: center;
       box-sizing: border-box;
       height: 98px;
@@ -494,11 +542,10 @@
     }
 
     .foto-img {
-      width: 100%;
-      max-width: 155px;
-      height: 92px;
+      width: auto;
+      max-width: 100%;
+      height: auto;
       max-height: 92px;
-      object-fit: cover;
       display: block;
       margin: 0 auto;
       border-radius: 2px;
@@ -709,150 +756,84 @@
     </div>
   </div>
 
-  <!-- Seção Checklist (Preventiva) - 2 Colunas para caber em uma página -->
+  <!-- Seção Checklist (Preventiva) - Coluna Única com 3 Colunas (Descrição | OK | Observações) -->
   <div class="secao secao-checklist" th:if="${not #lists.isEmpty(checklistItems)}">
     <div class="secao-titulo" th:classappend="${maintenanceType == 'PREVENTIVA' ? 'preventiva' : ''}">Checklist de
       Inspeção Preventiva</div>
 
-    <!-- Layout em 2 Colunas organizadas por Grupos (sem coluna CAT.) -->
-    <table class="checklist-grid-table" th:if="${not #maps.isEmpty(checklistGroupsCol1)}">
-      <tr>
-        <!-- Coluna 1 -->
-        <td style="width: 50%; vertical-align: top; padding-right: 3px;">
-          <table class="checklist-table">
-            <thead>
-              <tr>
-                <th style="width: 78%;">Item de Inspeção</th>
-                <th style="width: 22%; text-align: center;">Situação</th>
-              </tr>
-            </thead>
-            <tbody>
-              <th:block th:each="entry : ${checklistGroupsCol1}">
-                <tr class="group-header-row">
-                  <td colspan="2" class="group-header-cell">
-                    <span class="group-dot">&bull;</span> <span th:text="${entry.key}">GRUPO</span>
-                  </td>
-                </tr>
-                <tr th:each="cItem : ${entry.value}">
-                  <td>
-                    <div class="item-desc" th:text="${cItem.itemDescricao}">Item</div>
-                    <div class="item-obs"
-                      th:if="${(cItem.observacao != null and cItem.observacao != '') or (cItem.reparoRealizado != null and cItem.reparoRealizado != '')}">
-                      <span th:if="${cItem.observacao != null and cItem.observacao != ''}"
-                        th:text="'Obs: ' + ${cItem.observacao}"></span>
-                      <span th:if="${cItem.reparoRealizado != null and cItem.reparoRealizado != ''}"
-                        th:text="' | Rep: ' + ${cItem.reparoRealizado}"></span>
-                    </div>
-                  </td>
-                  <td style="text-align: center; vertical-align: middle;">
-                    <span class="box-manual"
-                      th:if="${blankChecklist or cItem.situacao == 'BLANK' or cItem.situacao == null}"></span>
-                    <span class="box-checked" th:if="${!blankChecklist and cItem.situacao == 'OK'}">X</span>
-                    <span class="box-nok" th:if="${!blankChecklist and cItem.situacao == 'NAO_OK'}">X</span>
-                    <span class="box-trocar" th:if="${!blankChecklist and cItem.situacao == 'TROCAR'}">X</span>
-                    <span class="box-na" th:if="${!blankChecklist and cItem.situacao == 'NAO_APLICA'}">-</span>
-                  </td>
-                </tr>
-              </th:block>
-            </tbody>
-          </table>
-        </td>
-
-        <!-- Coluna 2 -->
-        <td style="width: 50%; vertical-align: top; padding-left: 3px;">
-          <table class="checklist-table">
-            <thead>
-              <tr>
-                <th style="width: 78%;">Item de Inspeção</th>
-                <th style="width: 22%; text-align: center;">Situação</th>
-              </tr>
-            </thead>
-            <tbody>
-              <th:block th:each="entry : ${checklistGroupsCol2}">
-                <tr class="group-header-row">
-                  <td colspan="2" class="group-header-cell">
-                    <span class="group-dot">&bull;</span> <span th:text="${entry.key}">GRUPO</span>
-                  </td>
-                </tr>
-                <tr th:each="cItem : ${entry.value}">
-                  <td>
-                    <div class="item-desc" th:text="${cItem.itemDescricao}">Item</div>
-                    <div class="item-obs"
-                      th:if="${(cItem.observacao != null and cItem.observacao != '') or (cItem.reparoRealizado != null and cItem.reparoRealizado != '')}">
-                      <span th:if="${cItem.observacao != null and cItem.observacao != ''}"
-                        th:text="'Obs: ' + ${cItem.observacao}"></span>
-                      <span th:if="${cItem.reparoRealizado != null and cItem.reparoRealizado != ''}"
-                        th:text="' | Rep: ' + ${cItem.reparoRealizado}"></span>
-                    </div>
-                  </td>
-                  <td style="text-align: center; vertical-align: middle;">
-                    <span class="box-manual"
-                      th:if="${blankChecklist or cItem.situacao == 'BLANK' or cItem.situacao == null}"></span>
-                    <span class="box-checked" th:if="${!blankChecklist and cItem.situacao == 'OK'}">X</span>
-                    <span class="box-nok" th:if="${!blankChecklist and cItem.situacao == 'NAO_OK'}">X</span>
-                    <span class="box-trocar" th:if="${!blankChecklist and cItem.situacao == 'TROCAR'}">X</span>
-                    <span class="box-na" th:if="${!blankChecklist and cItem.situacao == 'NAO_APLICA'}">-</span>
-                  </td>
-                </tr>
-              </th:block>
-            </tbody>
-          </table>
-        </td>
-      </tr>
-    </table>
-
-    <!-- Fallback caso checklistGroupsCol1 esteja vazio -->
-    <table class="checklist-table" th:if="${#maps.isEmpty(checklistGroupsCol1)}">
+    <table class="checklist-table">
       <thead>
         <tr>
-          <th style="width: 78%;">Item de Inspeção</th>
-          <th style="width: 22%; text-align: center;">Situação</th>
+          <th style="width: 74%;">Item de Inspeção</th>
+          <th style="width: 9%; text-align: center;">Situação</th>
+          <th style="width: 17%; text-align: center;">Observações</th>
         </tr>
       </thead>
       <tbody>
         <th:block th:each="entry : ${checklistByGroup}">
           <tr class="group-header-row">
-            <td colspan="2" class="group-header-cell">
-              <span class="group-dot">&bull;</span> <span th:text="${entry.key}">GRUPO</span>
-            </td>
+            <td colspan="3" class="group-header-cell" th:text="${entry.key}">GRUPO</td>
           </tr>
           <tr th:each="cItem : ${entry.value}">
-            <td>
+            <td style="width: 74%;">
               <div class="item-desc" th:text="${cItem.itemDescricao}">Item</div>
-              <div class="item-obs"
-                th:if="${(cItem.observacao != null and cItem.observacao != '') or (cItem.reparoRealizado != null and cItem.reparoRealizado != '')}">
-                <span th:if="${cItem.observacao != null and cItem.observacao != ''}"
-                  th:text="'Obs: ' + ${cItem.observacao}"></span>
-                <span th:if="${cItem.reparoRealizado != null and cItem.reparoRealizado != ''}"
-                  th:text="' | Rep: ' + ${cItem.reparoRealizado}"></span>
-              </div>
             </td>
-            <td style="text-align: center; vertical-align: middle;">
+            <td style="width: 9%; text-align: center; vertical-align: middle;">
               <span class="box-manual"
                 th:if="${blankChecklist or cItem.situacao == 'BLANK' or cItem.situacao == null}"></span>
-              <span class="box-checked" th:if="${!blankChecklist and cItem.situacao == 'OK'}">X</span>
+              <span class="check-ok-text" th:if="${!blankChecklist and cItem.situacao == 'OK'}">OK</span>
               <span class="box-nok" th:if="${!blankChecklist and cItem.situacao == 'NAO_OK'}">X</span>
               <span class="box-trocar" th:if="${!blankChecklist and cItem.situacao == 'TROCAR'}">X</span>
               <span class="box-na" th:if="${!blankChecklist and cItem.situacao == 'NAO_APLICA'}">-</span>
+            </td>
+            <td style="width: 17%; vertical-align: middle;">
+              <div class="item-obs"
+                th:if="${(cItem.observacao != null and cItem.observacao != '') or (cItem.reparoRealizado != null and cItem.reparoRealizado != '')}">
+                <span th:if="${cItem.observacao != null and cItem.observacao != ''}"
+                  th:text="${cItem.observacao}"></span>
+                <span th:if="${cItem.reparoRealizado != null and cItem.reparoRealizado != ''}"
+                  th:text="${(cItem.observacao != null and cItem.observacao != '' ? ' | Rep: ' : 'Rep: ') + cItem.reparoRealizado}"></span>
+              </div>
+              <span th:unless="${(cItem.observacao != null and cItem.observacao != '') or (cItem.reparoRealizado != null and cItem.reparoRealizado != '')}">&#160;</span>
             </td>
           </tr>
         </th:block>
       </tbody>
     </table>
+
+    <!-- Descrição dos Reparos Realizados logo após o último grupo de itens -->
+    <table class="reparos-table">
+      <thead>
+        <tr>
+          <th>DESCRIÇÃO DOS REPAROS REALIZADOS</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr th:each="repLine : ${maintenancePerformedLines}">
+          <td class="reparo-line"
+              th:classappend="${repLine != null and repLine != '' ? ' filled' : ''}"
+              th:text="${repLine != null and repLine != '' ? repLine : '&#160;'}">&#160;</td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 
-  <!-- Manutenção Realizada -->
-  <div class="secao" th:if="${maintenancePerformed != null and maintenancePerformed != ''}">
-    <div class="secao-titulo">Descrição das Manutenções / Reparos Realizados</div>
-    <div class="descricao-box" th:text="${maintenancePerformed}">—</div>
-  </div>
-  <div class="secao" th:if="${(maintenancePerformed == null or maintenancePerformed == '') and blankChecklist == true}">
-    <div class="secao-titulo">Descrição das Manutenções / Reparos Realizados (Preenchimento Manual)</div>
-    <div class="descricao-box" style="min-height: 44px; line-height: 18px; color: #bbb;">
-      ____________________________________________________________________________________________________________________________________________<br />
-      ____________________________________________________________________________________________________________________________________________<br />
-      ____________________________________________________________________________________________________________________________________________
-    </div>
+  <!-- Manutenção Realizada (para OS sem checklist, ex.: Corretiva) -->
+  <div class="secao" th:if="${#lists.isEmpty(checklistItems)}">
+    <table class="reparos-table">
+      <thead>
+        <tr>
+          <th>DESCRIÇÃO DOS REPAROS REALIZADOS</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr th:each="repLine : ${maintenancePerformedLines}">
+          <td class="reparo-line"
+              th:classappend="${repLine != null and repLine != '' ? ' filled' : ''}"
+              th:text="${repLine != null and repLine != '' ? repLine : '&#160;'}">&#160;</td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 
   <!-- Itens / Peças e Serviços -->
@@ -870,8 +851,8 @@
           <th>Descrição</th>
           <th>Tipo</th>
           <th class="qtd">Qtd</th>
-          <th class="unit">Unitário</th>
-          <th class="total">Total</th>
+          <th class="unit" th:if="${hasItemValues}">Unitário</th>
+          <th class="total" th:if="${hasItemValues}">Total</th>
         </tr>
       </thead>
       <tbody>
@@ -880,27 +861,27 @@
           <td th:text="${item.descricao}">—</td>
           <td th:text="${item.tipo}">—</td>
           <td class="qtd" th:text="${item.quantidade}">1</td>
-          <td class="unit" th:text="${item.unitario}">R$ 0,00</td>
-          <td class="total" th:text="${item.total}">R$ 0,00</td>
+          <td class="unit" th:if="${hasItemValues}" th:text="${item.unitario}">R$ 0,00</td>
+          <td class="total" th:if="${hasItemValues}" th:text="${item.total}">R$ 0,00</td>
         </tr>
       </tbody>
     </table>
   </div>
 
-  <!-- Resumo de Custos -->
-  <div class="secao">
+  <!-- Resumo de Custos (exibe apenas quando houver valores > 0) -->
+  <div class="secao" th:if="${hasCosts}">
     <div class="secao-titulo">Resumo de Custos</div>
     <div class="resumo">
       <table>
-        <tr>
+        <tr th:if="${hasLaborCost}">
           <td class="label">Mão de Obra:</td>
           <td class="valor" th:text="${laborCost}">R$ 0,00</td>
         </tr>
-        <tr>
+        <tr th:if="${hasPartsCost}">
           <td class="label">Peças / Materiais:</td>
           <td class="valor" th:text="${partsCost}">R$ 0,00</td>
         </tr>
-        <tr class="total">
+        <tr class="total" th:if="${hasTotalCost}">
           <td class="label">TOTAL GERAL:</td>
           <td class="valor" th:text="${totalCost}">R$ 0,00</td>
         </tr>
@@ -922,7 +903,7 @@
       <tr th:each="row : ${photoRows}">
         <td class="foto-cell" th:each="photo : ${row}">
           <div class="foto-container">
-            <img class="foto-img" th:src="${photo}" alt="Evidência Fotográfica" width="155" height="92" />
+            <img class="foto-img" th:src="${photo}" alt="Evidência Fotográfica" />
           </div>
         </td>
         <td class="foto-cell" th:if="${#lists.size(row) == 1}"></td>

@@ -548,6 +548,8 @@ public class FleetWorkOrderPdfService {
         data.put("anomaliesDescription", order.getAnomaliesDescription());
         data.put("otherDescription", order.getOtherDescription());
         data.put("maintenancePerformed", order.getMaintenancePerformed());
+        data.put("maintenancePerformedLines",
+                buildMaintenancePerformedLines(blankChecklist ? null : order.getMaintenancePerformed(), 16));
         data.put("stopReason", order.getStopReason());
 
         // Assinaturas digitais (imagem data:image/...) vs linha vazia para assinatura
@@ -797,6 +799,7 @@ public class FleetWorkOrderPdfService {
 
         // Itens
         List<Map<String, Object>> itens = new ArrayList<>();
+        boolean hasItemValues = false;
         try {
             if (order.getItems() != null) {
                 for (WorkOrderItem item : order.getItems()) {
@@ -815,12 +818,17 @@ public class FleetWorkOrderPdfService {
                             desc += " (Aguardando Aprovação do Gestor)";
                         }
                     }
+                    boolean itemHasUnit = item.getUnitPrice() != null && item.getUnitPrice().compareTo(BigDecimal.ZERO) > 0;
+                    boolean itemHasTotal = item.getTotalPrice() != null && item.getTotalPrice().compareTo(BigDecimal.ZERO) > 0;
+                    if (itemHasUnit || itemHasTotal) {
+                        hasItemValues = true;
+                    }
                     itemMap.put("codigo", item.getCode() != null ? item.getCode() : "-");
                     itemMap.put("descricao", desc);
                     itemMap.put("tipo", item.getType() == WorkOrderItem.ItemType.LABOR ? "Serviço" : "Peça");
                     itemMap.put("quantidade", formatQuantity(item.getQuantity()));
-                    itemMap.put("unitario", formatCurrency(item.getUnitPrice()));
-                    itemMap.put("total", formatCurrency(item.getTotalPrice()));
+                    itemMap.put("unitario", itemHasUnit ? formatCurrency(item.getUnitPrice()) : "—");
+                    itemMap.put("total", itemHasTotal ? formatCurrency(item.getTotalPrice()) : "—");
                     itens.add(itemMap);
                 }
             }
@@ -828,8 +836,19 @@ public class FleetWorkOrderPdfService {
             log.warn("Aviso ao mapear itens de peças/serviços da OS {}: {}", order.getId(), e.getMessage());
         }
         data.put("itens", itens);
+        data.put("hasItemValues", !blankChecklist && hasItemValues);
 
-        // Custos
+        // Custos (somente exibe no PDF quando houver valor > 0)
+        boolean hasLaborCost = !blankChecklist && order.getLaborCost() != null
+                && order.getLaborCost().compareTo(BigDecimal.ZERO) > 0;
+        boolean hasPartsCost = !blankChecklist && order.getPartsCost() != null
+                && order.getPartsCost().compareTo(BigDecimal.ZERO) > 0;
+        boolean hasTotalCost = !blankChecklist && order.getTotalCost() != null
+                && order.getTotalCost().compareTo(BigDecimal.ZERO) > 0;
+        data.put("hasLaborCost", hasLaborCost);
+        data.put("hasPartsCost", hasPartsCost);
+        data.put("hasTotalCost", hasTotalCost);
+        data.put("hasCosts", hasLaborCost || hasPartsCost || hasTotalCost);
         data.put("laborCost", formatCurrency(order.getLaborCost()));
         data.put("partsCost", formatCurrency(order.getPartsCost()));
         data.put("totalCost", formatCurrency(order.getTotalCost()));
@@ -959,6 +978,40 @@ public class FleetWorkOrderPdfService {
             }
         }
         return trimmed;
+    }
+
+    /**
+     * Quebra a descrição dos reparos realizados em linhas visuais e completa o card
+     * com linhas em branco para preenchimento manual no PDF impresso.
+     */
+    private List<String> buildMaintenancePerformedLines(String maintenancePerformed, int minRows) {
+        List<String> lines = new ArrayList<>();
+        if (maintenancePerformed != null && !maintenancePerformed.isBlank()) {
+            String[] rawLines = maintenancePerformed.replace("\r\n", "\n").replace('\r', '\n').split("\n");
+            int maxCharsPerLine = 105;
+            for (String raw : rawLines) {
+                String trimmed = raw.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                while (trimmed.length() > maxCharsPerLine) {
+                    int splitAt = trimmed.lastIndexOf(' ', maxCharsPerLine);
+                    if (splitAt <= 0) {
+                        splitAt = maxCharsPerLine;
+                    }
+                    lines.add(trimmed.substring(0, splitAt).trim());
+                    trimmed = trimmed.substring(splitAt).trim();
+                }
+                if (!trimmed.isEmpty()) {
+                    lines.add(trimmed);
+                }
+            }
+        }
+        int targetTotal = lines.isEmpty() ? minRows : Math.max(minRows, lines.size() + 4);
+        while (lines.size() < targetTotal) {
+            lines.add("");
+        }
+        return lines;
     }
 
     /**

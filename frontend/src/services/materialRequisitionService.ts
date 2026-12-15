@@ -229,5 +229,23 @@ export const materialRequisitionService = {
         message: '[materialRequisitionService] Endpoint /by-work-order indisponível.',
       }
     );
+  },
+
+  listByVehicle: async (vehicleId: string): Promise<MaterialRequisition[]> => {
+    if (!vehicleId) return [];
+    return withSilentFallback(
+      async () => {
+        try {
+          const response = await api.get(`/api/material-requisitions/by-vehicle/${vehicleId}`, silentErrorLog());
+          if (Array.isArray(response.data)) return response.data;
+        } catch (_) { }
+        return [];
+      },
+      [],
+      {
+        key: `material-requisitions:vehicle:${vehicleId}`,
+        message: '[materialRequisitionService] Endpoint /by-vehicle indisponível.',
+      }
+    );
   }
 };

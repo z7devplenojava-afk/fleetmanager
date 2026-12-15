@@ -14,7 +14,7 @@ import {
     Gauge, AlertTriangle, Send, ChevronDown, ChevronUp, CheckCircle, XCircle, MinusCircle, UserCheck,
     Camera, UploadCloud, Image as LucideImage, Package, ShieldCheck, Tag, FileText, Check, AlertCircle,
     Timer, Edit, PlayCircle, StopCircle, RefreshCw, Zap, Sparkles, Car, PenLine, Eraser, User, Calendar,
-    Truck, ExternalLink, DollarSign
+    Truck, ExternalLink, DollarSign, Move
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -41,6 +41,7 @@ import { Vehicle } from '@/types/fleet';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, SearchableOption } from '@/components/frota/SearchableSelect';
 import { FleetWorkOrderViewModal } from '@/components/frota/FleetWorkOrderViewModal';
+import { EvidenceImageEditorModal } from '@/components/frota/EvidenceImageEditorModal';
 import SignaturePad from '@/components/SignaturePad';
 import { generateFleetWorkOrderPDFBlob } from '@/utils/fleetWorkOrderPDFGenerator';
 
@@ -194,6 +195,16 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
     const [showExecutionHistory, setShowExecutionHistory] = useState(false);
     const [isLoadingExecHistory, setIsLoadingExecHistory] = useState(false);
 
+    const executionStartCustomRef = React.useRef(false);
+    const executionEndCustomRef = React.useRef(false);
+    const autoFilledAggregateVehicleIdRef = React.useRef<string | null>(null);
+
+    const combineDateAndTime = (dateStr?: string, timeStr?: string): string | undefined => {
+        if (!dateStr) return undefined;
+        const cleanTime = timeStr && timeStr.length >= 5 ? timeStr.substring(0, 5) : '00:00';
+        return `${dateStr}T${cleanTime}:00`;
+    };
+
     // Duração calculada em tempo real (front-end preview)
     const calculatedDuration = React.useMemo(() => {
         const start = formData.executionStartDate;
@@ -255,6 +266,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     correctionJustification.trim(),
                     user?.name || user?.username || 'Usuário'
                 );
+                executionStartCustomRef.current = true;
                 setFormData(p => ({
                     ...p,
                     executionStartDate: updated.executionStartDate,
@@ -1063,14 +1075,40 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
         };
 
         const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
+        const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+        const [editingPhoto, setEditingPhoto] = useState<{ idx: number; src: string } | null>(null);
+        const originalPhotoMapRef = React.useRef<Record<number, string>>({});
 
-        const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-            const files = e.target.files;
-            if (!files || files.length === 0) return;
+        const resolveEvidencePhotoSrc = (photo: string): string => {
+            const trimmed = (photo || '').trim();
+            if (
+                trimmed.startsWith('data:') ||
+                trimmed.startsWith('blob:') ||
+                trimmed.startsWith('http://') ||
+                trimmed.startsWith('https://')
+            ) {
+                return trimmed;
+            }
+            if (trimmed.startsWith('/api/uploads/')) return trimmed;
+            if (trimmed.startsWith('/uploads/')) return `/api${trimmed}`;
+            return trimmed.startsWith('/') ? `/api/uploads${trimmed}` : `/api/uploads/maintenance/${trimmed}`;
+        };
+
+        const processPhotoFiles = async (fileList: FileList | File[]) => {
+            const rawFiles = Array.from(fileList).filter(
+                (file) => file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)
+            );
+            if (rawFiles.length === 0) {
+                toast({
+                    title: 'Formato inválido',
+                    description: 'Envie apenas arquivos de imagem (PNG, JPG, WebP).',
+                    variant: 'destructive'
+                });
+                return;
+            }
 
             setIsUploadingPhotos(true);
             try {
-                const rawFiles = Array.from(files);
                 // Normaliza imagens (especialmente .webp ou fotos pesadas de câmera) para JPEG padrão compatível com gerador PDF
                 const normalizedFiles: File[] = [];
                 for (const file of rawFiles) {
@@ -1124,11 +1162,64 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 }
             } finally {
                 setIsUploadingPhotos(false);
-                e.target.value = '';
             }
         };
 
+        const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+            const files = e.target.files;
+            if (!files || files.length === 0) return;
+            await processPhotoFiles(files);
+            e.target.value = '';
+        };
+
+        const handlePhotoDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingPhoto(false);
+            if (isUploadingPhotos) return;
+            const files = e.dataTransfer?.files;
+            if (files && files.length > 0) {
+                await processPhotoFiles(files);
+            }
+        };
+
+        const handleOpenPhotoEditor = (idx: number, currentSrc: string) => {
+            const originalSrc = originalPhotoMapRef.current[idx] || currentSrc;
+            originalPhotoMapRef.current[idx] = originalSrc;
+            setEditingPhoto({ idx, src: originalSrc });
+        };
+
+        const handleSaveEditedPhoto = async (file: File, previewDataUrl: string) => {
+            if (!editingPhoto) return;
+            const targetIdx = editingPhoto.idx;
+            let nextAttachment = previewDataUrl;
+            try {
+                const uploadedUrls = await fleetWorkOrderService.uploadPhotos([file]);
+                if (uploadedUrls && uploadedUrls.length > 0) {
+                    nextAttachment = uploadedUrls[0];
+                }
+            } catch (upErr) {
+                console.warn('Falha ao reenviar foto ajustada, mantendo data URL local:', upErr);
+            }
+            setFormData(p => {
+                const nextList = [...(p.photoAttachments || [])];
+                if (targetIdx >= 0 && targetIdx < nextList.length) {
+                    nextList[targetIdx] = nextAttachment;
+                }
+                return { ...p, photoAttachments: nextList };
+            });
+            setEditingPhoto(null);
+            toast({ title: 'Posição atualizada', description: `Enquadramento da Foto #${targetIdx + 1} salvo.` });
+        };
+
         const handleRemovePhoto = (idx: number) => {
+            const nextMap: Record<number, string> = {};
+            Object.entries(originalPhotoMapRef.current).forEach(([k, val]) => {
+                const numKey = Number(k);
+                if (numKey < idx) nextMap[numKey] = val;
+                else if (numKey > idx) nextMap[numKey - 1] = val;
+            });
+            originalPhotoMapRef.current = nextMap;
             setFormData(p => ({
                 ...p,
                 photoAttachments: (p.photoAttachments || []).filter((_, i) => i !== idx)
@@ -1434,6 +1525,18 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
         // Popular form ao abrir (Motorista sempre em modo simplificado)
         useEffect(() => {
             if (order) {
+                const syncedStop = combineDateAndTime(order.stopDate, order.stopTime);
+                const syncedExit = combineDateAndTime(order.exitDate, order.exitTime);
+                executionStartCustomRef.current = Boolean(
+                    order.executionStartDate &&
+                    (!syncedStop || order.executionStartDate.substring(0, 16) !== syncedStop.substring(0, 16))
+                );
+                executionEndCustomRef.current = Boolean(
+                    order.executionEndDate &&
+                    (!syncedExit || order.executionEndDate.substring(0, 16) !== syncedExit.substring(0, 16))
+                );
+                autoFilledAggregateVehicleIdRef.current = order.vehicleId || null;
+                originalPhotoMapRef.current = {};
                 const resp = getOrderResponsibleDisplay(order);
                 const fallbackDriver = isDriverUser ? (user?.name || (user as any)?.fullName || user?.username || '') : '';
                 const openedByDriverFromText = (!order.driverName || !order.driverName.trim()) && order.requesterName
@@ -1494,6 +1597,10 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 const today = new Date().toISOString().split('T')[0];
                 const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
                 const driverFullName = user?.name || (user as any)?.fullName || user?.username || 'Motorista';
+                executionStartCustomRef.current = Boolean(initialValues?.executionStartDate);
+                executionEndCustomRef.current = Boolean(initialValues?.executionEndDate);
+                autoFilledAggregateVehicleIdRef.current = null;
+                originalPhotoMapRef.current = {};
                 setFormData({
                     vehicleId: initialValues?.vehicleId || initialVehicleId || '',
                     maintenanceType: initialValues?.maintenanceType || MaintenanceType.CORRETIVA,
@@ -1501,8 +1608,10 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     priority: initialValues?.priority || WorkOrderPriority.MEDIUM,
                     laborType: initialValues?.laborType || LaborType.INTERNAL,
                     plannedDate: today,
-                    stopDate: today,
-                    stopTime: nowTime,
+                    stopDate: initialValues?.stopDate || today,
+                    stopTime: initialValues?.stopTime || nowTime,
+                    executionStartDate: initialValues?.executionStartDate || combineDateAndTime(initialValues?.stopDate || today, initialValues?.stopTime || nowTime),
+                    executionEndDate: initialValues?.executionEndDate || combineDateAndTime(initialValues?.exitDate, initialValues?.exitTime),
                     requestDate: initialValues?.requestDate || today,
                     driverName: initialValues?.driverName || (isDriverUser ? driverFullName : ''),
                     odometerIn: initialValues?.odometerIn,
@@ -1578,6 +1687,8 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
 
         useEffect(() => {
             if (!selectedVehicle) return;
+            if (autoFilledAggregateVehicleIdRef.current === selectedVehicle.id) return;
+            autoFilledAggregateVehicleIdRef.current = selectedVehicle.id;
             const ownerName = selectedVehicle.isAggregated
                 ? String(selectedVehicle.aggregatedOwnerName || '').trim()
                 : '';
@@ -1596,7 +1707,27 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
 
         // Seleção de veículo centralizada com auto-preenchimento
         const handleSelectVehicle = (v: string) => {
+            if (!v) {
+                autoFilledAggregateVehicleIdRef.current = null;
+                setFormData(p => {
+                    const previousVehicle = vehicles.find(veh => veh.id === p.vehicleId);
+                    const previousAggregateOwner = previousVehicle?.isAggregated
+                        ? String(previousVehicle.aggregatedOwnerName || '').trim()
+                        : '';
+                    const shouldClearPreviousVehicleOwner = previousAggregateOwner
+                        && (p.aggregateInfo || '').trim() === previousAggregateOwner;
+                    return {
+                        ...p,
+                        vehicleId: '',
+                        vehiclePlate: undefined,
+                        vehicleModel: undefined,
+                        aggregateInfo: shouldClearPreviousVehicleOwner ? '' : p.aggregateInfo,
+                    };
+                });
+                return;
+            }
             const selectedVeh = vehicles.find(veh => veh.id === v);
+            autoFilledAggregateVehicleIdRef.current = v;
             const selectedAggregateOwner = selectedVeh?.isAggregated
                 ? String(selectedVeh.aggregatedOwnerName || '').trim()
                 : '';
@@ -1797,6 +1928,25 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 return;
             }
 
+            if (!selectedId) {
+                setFormData(p => {
+                    const items = [...(p.items || [])];
+                    items[idx] = {
+                        ...items[idx],
+                        productId: undefined,
+                        code: '',
+                        description: '',
+                        unitPrice: 0,
+                        totalPrice: 0,
+                        inStock: undefined,
+                        isManual: false,
+                    };
+                    const partsCost = items.reduce((s, it) => s + it.totalPrice, 0);
+                    return { ...p, items, partsCost, totalCost: partsCost + (p.laborCost || 0) };
+                });
+                return;
+            }
+
             const found = stockItems.find(s => s.id === selectedId);
             if (!found) return;
 
@@ -1889,6 +2039,24 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 setSelectedSupplierId('');
                 setSelectedSupplierName('');
                 setIsNewServiceModalOpen(true);
+                return;
+            }
+
+            if (!serviceId) {
+                setFormData(p => {
+                    const items = [...(p.items || [])];
+                    items[idx] = {
+                        ...items[idx],
+                        code: '',
+                        description: '',
+                        unitPrice: 0,
+                        totalPrice: 0,
+                        requiresApproval: false,
+                        isManual: false,
+                    };
+                    const partsCost = items.reduce((s, it) => s + it.totalPrice, 0);
+                    return { ...p, items, partsCost, totalCost: partsCost + (p.laborCost || 0) };
+                });
                 return;
             }
 
@@ -2143,6 +2311,56 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             handleChecklistFieldChange(idx, field, value);
         };
 
+        const buildWorkOrderPayload = (defectText: string, resolvedStatus: WorkOrderStatus): Partial<FleetWorkOrder> => {
+            const today = new Date().toISOString().split('T')[0];
+            const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            const resolvedAnomalies = defectText || '';
+
+            const isDriver = user?.role === 'MOTORISTA' || (user as any)?.roles?.some((r: any) => typeof r === 'string' ? r.includes('MOTORISTA') : r?.name?.includes('MOTORISTA'));
+            const driverName = user?.name || user?.username || 'Motorista';
+            const rawMechanic = formData.mechanicName?.trim();
+            const resolvedMechanic = rawMechanic && !rawMechanic.toLowerCase().includes('(motorista)') ? rawMechanic : undefined;
+            const resolvedDriverName = formData.driverName?.trim() || (isDriver ? driverName : undefined);
+            const resolvedRequesterName = formData.requesterName?.trim() || (isDriver ? driverName : undefined);
+
+            const clearedFields: string[] = [];
+            if (!formData.mechanicId && !resolvedMechanic) clearedFields.push('mechanic');
+            if (!formData.clientId) clearedFields.push('client');
+            if (!(formData.workPostId || formData.sectorId)) clearedFields.push('workPost');
+            if (!formData.requesterId) clearedFields.push('requester');
+            if (!formData.garageId && !formData.garageName?.trim()) clearedFields.push('garage');
+            if (!formData.responsibleId) clearedFields.push('responsible');
+            if (!formData.supervisorId) clearedFields.push('supervisor');
+            if (!resolvedDriverName) clearedFields.push('driver');
+            if (!formData.aggregateInfo?.trim()) clearedFields.push('aggregateInfo');
+            if (!formData.releasedByName?.trim()) clearedFields.push('releasedByName');
+            if (!formData.executionStartDate) clearedFields.push('executionStartDate');
+            if (!formData.executionEndDate) clearedFields.push('executionEndDate');
+
+            return {
+                ...formData,
+                driverName: resolvedDriverName,
+                requestDate: formData.requestDate || formData.stopDate || today,
+                mechanicId: formData.mechanicId || undefined,
+                mechanicName: resolvedMechanic,
+                responsibleName: formData.responsibleName && !formData.responsibleName.toLowerCase().includes('(motorista)') ? formData.responsibleName : undefined,
+                requesterName: resolvedRequesterName,
+                requesterId: formData.requesterId || undefined,
+                clientId: formData.clientId || undefined,
+                sectorId: formData.sectorId || formData.workPostId || undefined,
+                workPostId: formData.workPostId || formData.sectorId || undefined,
+                garageId: formData.garageId || undefined,
+                aggregateInfo: formData.aggregateInfo?.trim() || undefined,
+                stopDate: formData.stopDate || today,
+                stopTime: formData.stopTime || nowTime,
+                stopReason: formData.stopReason?.trim() || resolvedAnomalies || undefined,
+                anomaliesDescription: resolvedAnomalies || undefined,
+                status: resolvedStatus,
+                clearedFields: clearedFields.length > 0 ? clearedFields : undefined,
+                items: (formData.items || []).map(it => ({ ...it, type: it.type ?? WorkOrderItemType.PART })),
+            };
+        };
+
         // ── Submit ─────────────────────────────────────────────────────────────────
         const handleSubmit = async (submitStatus?: WorkOrderStatus, keepOpen: boolean = false) => {
             if (!formData.vehicleId) {
@@ -2177,35 +2395,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             const effectiveId = order?.id || formData.id;
             setIsLoading(true);
             try {
-                const today = new Date().toISOString().split('T')[0];
-                const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-                const resolvedAnomalies = defectText || '';
-
-                const isDriver = user?.role === 'MOTORISTA' || (user as any)?.roles?.some((r: any) => typeof r === 'string' ? r.includes('MOTORISTA') : r?.name?.includes('MOTORISTA'));
-                const driverName = user?.name || user?.username || 'Motorista';
-                const rawMechanic = formData.mechanicName?.trim();
-                const resolvedMechanic = rawMechanic && !rawMechanic.toLowerCase().includes('(motorista)') ? rawMechanic : undefined;
-
-                const payload: Partial<FleetWorkOrder> = {
-                    ...formData,
-                    driverName: formData.driverName?.trim() || (isDriver ? driverName : undefined),
-                    requestDate: formData.requestDate || formData.stopDate || today,
-                    mechanicName: resolvedMechanic,
-                    responsibleName: formData.responsibleName && !formData.responsibleName.toLowerCase().includes('(motorista)') ? formData.responsibleName : undefined,
-                    requesterName: formData.requesterName || (isDriver ? driverName : undefined),
-                    requesterId: formData.requesterId || undefined,
-                    clientId: formData.clientId || undefined,
-                    sectorId: formData.sectorId || formData.workPostId || undefined,
-                    workPostId: formData.workPostId || formData.sectorId || undefined,
-                    garageId: formData.garageId || undefined,
-                    aggregateInfo: formData.aggregateInfo?.trim() || undefined,
-                    stopDate: formData.stopDate || today,
-                    stopTime: formData.stopTime || nowTime,
-                    stopReason: formData.stopReason?.trim() || resolvedAnomalies || undefined,
-                    anomaliesDescription: resolvedAnomalies || undefined,
-                    status: submitStatus || formData.status || WorkOrderStatus.OPEN,
-                    items: (formData.items || []).map(it => ({ ...it, type: it.type ?? WorkOrderItemType.PART })),
-                };
+                const payload = buildWorkOrderPayload(defectText, submitStatus || formData.status || WorkOrderStatus.OPEN);
                 let savedOrder: FleetWorkOrder;
                 if (effectiveId) {
                     savedOrder = await fleetWorkOrderService.update(effectiveId, payload);
@@ -2277,35 +2467,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             setIsGeneratingPdf(true);
             setIsBlankPdfMode(blankChecklist);
             try {
-                const today = new Date().toISOString().split('T')[0];
-                const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-                const resolvedAnomalies = defectText || '';
-
-                const isDriver = user?.role === 'MOTORISTA' || (user as any)?.roles?.some((r: any) => typeof r === 'string' ? r.includes('MOTORISTA') : r?.name?.includes('MOTORISTA'));
-                const driverName = user?.name || user?.username || 'Motorista';
-                const rawMechanic = formData.mechanicName?.trim();
-                const resolvedMechanic = rawMechanic && !rawMechanic.toLowerCase().includes('(motorista)') ? rawMechanic : undefined;
-
-                const payload: Partial<FleetWorkOrder> = {
-                    ...formData,
-                    driverName: formData.driverName?.trim() || (isDriver ? driverName : undefined),
-                    requestDate: formData.requestDate || formData.stopDate || today,
-                    mechanicName: resolvedMechanic,
-                    responsibleName: formData.responsibleName && !formData.responsibleName.toLowerCase().includes('(motorista)') ? formData.responsibleName : undefined,
-                    requesterName: formData.requesterName || (isDriver ? driverName : undefined),
-                    requesterId: formData.requesterId || undefined,
-                    clientId: formData.clientId || undefined,
-                    sectorId: formData.sectorId || formData.workPostId || undefined,
-                    workPostId: formData.workPostId || formData.sectorId || undefined,
-                    garageId: formData.garageId || undefined,
-                    aggregateInfo: formData.aggregateInfo?.trim() || undefined,
-                    stopDate: formData.stopDate || today,
-                    stopTime: formData.stopTime || nowTime,
-                    stopReason: formData.stopReason?.trim() || resolvedAnomalies || undefined,
-                    anomaliesDescription: resolvedAnomalies || undefined,
-                    status: formData.status || WorkOrderStatus.OPEN,
-                    items: (formData.items || []).map(it => ({ ...it, type: it.type ?? WorkOrderItemType.PART })),
-                };
+                const payload = buildWorkOrderPayload(defectText, formData.status || WorkOrderStatus.OPEN);
 
                 const effectiveId = order?.id || formData.id;
                 let savedOrder: FleetWorkOrder;
@@ -2920,12 +3082,12 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                 onChange={(v, opt) => {
                                                     setFormData(p => ({
                                                         ...p,
-                                                        mechanicId: v,
-                                                        mechanicName: opt ? opt.label : p.mechanicName
+                                                        mechanicId: v || undefined,
+                                                        mechanicName: opt ? opt.label : (v ? v : undefined)
                                                     }));
                                                 }}
                                                 options={mechanicOptions}
-                                                placeholder={formData.mechanicName || "Selecionar mecânico ou auxiliar (ou deixar na fila)..."}
+                                                placeholder="Selecionar mecânico ou auxiliar (ou deixar na fila)..."
                                                 searchPlaceholder="Buscar mecânico ou auxiliar por nome, matrícula..."
                                                 emptyText="Nenhum mecânico ou auxiliar encontrado."
                                                 allowCustomValue={true}
@@ -3072,12 +3234,12 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                             onChange={(v, opt) => {
                                                 setFormData(p => ({
                                                     ...p,
-                                                    mechanicId: v,
-                                                    mechanicName: opt ? opt.label : p.mechanicName
+                                                    mechanicId: v || undefined,
+                                                    mechanicName: opt ? opt.label : (v ? v : undefined)
                                                 }));
                                             }}
                                             options={mechanicOptions}
-                                            placeholder={formData.mechanicName || "Selecione o mecânico ou auxiliar mecânico (opcional)..."}
+                                            placeholder="Selecione o mecânico ou auxiliar mecânico (opcional)..."
                                             searchPlaceholder="Buscar mecânico ou auxiliar por nome, matrícula..."
                                             emptyText="Nenhum mecânico ou auxiliar encontrado."
                                             allowCustomValue={true}
@@ -3097,7 +3259,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                             <SearchableSelect
                                                 value={formData.aggregateInfo || ''}
                                                 fallbackLabel={formData.aggregateInfo || undefined}
-                                                onChange={(value) => setFormData((p) => ({ ...p, aggregateInfo: value }))}
+                                                onChange={(value, opt) => setFormData((p) => ({ ...p, aggregateInfo: opt ? opt.label : (value || '') }))}
                                                 options={aggregatedSupplierOptions}
                                                 placeholder={isLoadingSuppliers ? 'Carregando agregados...' : 'Busque o agregado por nome ou CPF/CNPJ...'}
                                                 searchPlaceholder="Digite nome, CPF/CNPJ, telefone ou razão social..."
@@ -3115,11 +3277,11 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                 onChange={(v, opt) => {
                                                     setFormData(p => {
                                                         const currentWp = allWorkPosts.find((w: any) => w.id === (p.sectorId || p.workPostId));
-                                                        const isCurrentWpValid = currentWp && currentWp.clientId === v;
+                                                        const isCurrentWpValid = Boolean(v) && currentWp && currentWp.clientId === v;
                                                         return {
                                                             ...p,
-                                                            clientId: v,
-                                                            clientName: opt ? opt.label : p.clientName,
+                                                            clientId: v || undefined,
+                                                            clientName: opt ? opt.label : undefined,
                                                             sectorId: isCurrentWpValid ? p.sectorId : undefined,
                                                             workPostId: isCurrentWpValid ? p.workPostId : undefined,
                                                             workPostName: isCurrentWpValid ? p.workPostName : undefined
@@ -3137,13 +3299,22 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                 value={formData.sectorId || formData.workPostId || ''}
                                                 fallbackLabel={formData.workPostName || undefined}
                                                 onChange={(v, opt) => {
+                                                    if (!v) {
+                                                        setFormData(p => ({
+                                                            ...p,
+                                                            sectorId: undefined,
+                                                            workPostId: undefined,
+                                                            workPostName: undefined
+                                                        }));
+                                                        return;
+                                                    }
                                                     const selectedWp = allWorkPosts.find((w: any) => w.id === v);
                                                     const resolvedClient = selectedWp && selectedWp.clientId ? clients.find((c: any) => c.id === selectedWp.clientId) : undefined;
                                                     setFormData(p => ({
                                                         ...p,
                                                         sectorId: v,
                                                         workPostId: v,
-                                                        workPostName: opt ? opt.label : (selectedWp ? selectedWp.name : p.workPostName),
+                                                        workPostName: opt ? opt.label : (selectedWp ? selectedWp.name : undefined),
                                                         clientId: (selectedWp && selectedWp.clientId) ? selectedWp.clientId : p.clientId,
                                                         clientName: resolvedClient ? resolvedClient.name : p.clientName
                                                     }));
@@ -3160,8 +3331,8 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                 fallbackLabel={formData.requesterName || undefined}
                                                 onChange={(v, opt) => setFormData(p => ({
                                                     ...p,
-                                                    requesterId: v,
-                                                    requesterName: opt ? opt.label : p.requesterName
+                                                    requesterId: v || undefined,
+                                                    requesterName: opt ? opt.label : undefined
                                                 }))}
                                                 options={requesterOptions}
                                                 placeholder="Selecione o requerente (opcional)…"
@@ -3174,7 +3345,11 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                 value={formData.garageId || ''}
                                                 fallbackLabel={formData.garageName || undefined}
                                                 onChange={(v, opt) => {
-                                                    setFormData(p => ({ ...p, garageId: v, garageName: opt ? opt.label : p.garageName }));
+                                                    setFormData(p => ({
+                                                        ...p,
+                                                        garageId: v || undefined,
+                                                        garageName: opt ? opt.label : undefined
+                                                    }));
                                                 }}
                                                 options={garageOptions}
                                                 placeholder="Selecione a garagem…"
@@ -3218,16 +3393,72 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                             <Section id="os-sec-parada" title="Dados da Parada & Saída" icon={<Gauge className="h-4 w-4 text-yellow-500" />}>
                                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-end">
                                     <Field label="Data da Parada *">
-                                        <Input type="date" value={formData.stopDate || ''} onChange={e => setFormData(p => ({ ...p, stopDate: e.target.value }))} className="bg-seguranca-black border-gray-600" />
+                                        <Input
+                                            type="date"
+                                            value={formData.stopDate || ''}
+                                            onChange={e => {
+                                                const nextStopDate = e.target.value;
+                                                setFormData(p => ({
+                                                    ...p,
+                                                    stopDate: nextStopDate,
+                                                    executionStartDate: (!executionStartCustomRef.current || !p.executionStartDate)
+                                                        ? combineDateAndTime(nextStopDate, p.stopTime)
+                                                        : p.executionStartDate
+                                                }));
+                                            }}
+                                            className="bg-seguranca-black border-gray-600"
+                                        />
                                     </Field>
                                     <Field label="Hora da Parada *">
-                                        <Input type="time" value={formData.stopTime || ''} onChange={e => setFormData(p => ({ ...p, stopTime: e.target.value }))} className="bg-seguranca-black border-gray-600" />
+                                        <Input
+                                            type="time"
+                                            value={formData.stopTime || ''}
+                                            onChange={e => {
+                                                const nextStopTime = e.target.value;
+                                                setFormData(p => ({
+                                                    ...p,
+                                                    stopTime: nextStopTime,
+                                                    executionStartDate: (!executionStartCustomRef.current || !p.executionStartDate)
+                                                        ? combineDateAndTime(p.stopDate, nextStopTime)
+                                                        : p.executionStartDate
+                                                }));
+                                            }}
+                                            className="bg-seguranca-black border-gray-600"
+                                        />
                                     </Field>
                                     <Field label="Data de Saída">
-                                        <Input type="date" value={formData.exitDate || ''} onChange={e => setFormData(p => ({ ...p, exitDate: e.target.value }))} className="bg-seguranca-black border-gray-600" />
+                                        <Input
+                                            type="date"
+                                            value={formData.exitDate || ''}
+                                            onChange={e => {
+                                                const nextExitDate = e.target.value;
+                                                setFormData(p => ({
+                                                    ...p,
+                                                    exitDate: nextExitDate,
+                                                    executionEndDate: (!executionEndCustomRef.current || !p.executionEndDate)
+                                                        ? combineDateAndTime(nextExitDate, p.exitTime)
+                                                        : p.executionEndDate
+                                                }));
+                                            }}
+                                            className="bg-seguranca-black border-gray-600"
+                                        />
                                     </Field>
                                     <Field label="Hora de Saída">
-                                        <Input type="time" value={formData.exitTime || ''} onChange={e => setFormData(p => ({ ...p, exitTime: e.target.value }))} className="bg-seguranca-black border-gray-600" />
+                                        <Input
+                                            type="time"
+                                            value={formData.exitTime || ''}
+                                            onChange={e => {
+                                                const nextExitTime = e.target.value;
+                                                setFormData(p => ({
+                                                    ...p,
+                                                    exitTime: nextExitTime,
+                                                    executionEndDate: (!executionEndCustomRef.current || !p.executionEndDate)
+                                                        ? combineDateAndTime(p.exitDate, nextExitTime)
+                                                        : p.executionEndDate
+                                                }));
+                                            }}
+                                            className="bg-seguranca-black border-gray-600"
+                                        />
                                     </Field>
                                 </div>
 
@@ -3291,6 +3522,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                 value={formData.executionStartDate ? formData.executionStartDate.substring(0, 16) : ''}
                                                 onChange={e => {
                                                     const val = e.target.value;
+                                                    executionStartCustomRef.current = Boolean(val);
                                                     setFormData(p => ({
                                                         ...p,
                                                         executionStartDate: val ? (val.length === 16 ? `${val}:00` : val) : undefined
@@ -3314,6 +3546,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                 value={formData.executionEndDate ? formData.executionEndDate.substring(0, 16) : ''}
                                                 onChange={e => {
                                                     const val = e.target.value;
+                                                    executionEndCustomRef.current = Boolean(val);
                                                     setFormData(p => ({
                                                         ...p,
                                                         executionEndDate: val ? (val.length === 16 ? `${val}:00` : val) : undefined
@@ -3692,13 +3925,41 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                             {/* ── Seção: Upload de Evidências e Fotos ────────────────────── */}
                             <Section title="Evidências & Anexos da OS" icon={<Camera className="h-4 w-4 text-cyan-400" />}>
                                 <div className="space-y-4">
-                                    <div className="flex flex-col sm:flex-row items-center gap-3 p-4 border-2 border-dashed border-gray-700 rounded-lg bg-gray-950/60 hover:border-gray-500 transition-colors">
+                                    <div
+                                        onDragEnter={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setIsDraggingPhoto(true);
+                                        }}
+                                        onDragOver={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            if (!isDraggingPhoto) setIsDraggingPhoto(true);
+                                        }}
+                                        onDragLeave={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                                                setIsDraggingPhoto(false);
+                                            }
+                                        }}
+                                        onDrop={handlePhotoDrop}
+                                        className={`flex flex-col sm:flex-row items-center gap-3 p-4 border-2 border-dashed rounded-lg transition-colors ${
+                                            isDraggingPhoto
+                                                ? 'border-cyan-400 bg-cyan-950/30'
+                                                : 'border-gray-700 bg-gray-950/60 hover:border-gray-500'
+                                        }`}
+                                    >
                                         <div className="p-3 bg-gray-900 rounded-full text-cyan-400 shrink-0">
                                             <UploadCloud className="h-6 w-6" />
                                         </div>
                                         <div className="flex-1 text-center sm:text-left">
-                                            <p className="text-sm font-medium text-gray-200">Upload de fotos / imagens de evidências</p>
-                                            <p className="text-xs text-gray-400">Selecione fotos do defeito, peças danificadas ou comprovantes (PNG, JPG, WebP)</p>
+                                            <p className="text-sm font-medium text-gray-200">
+                                                {isDraggingPhoto ? 'Solte as imagens aqui para enviar' : 'Upload de fotos / imagens de evidências'}
+                                            </p>
+                                            <p className="text-xs text-gray-400">
+                                                Arraste e solte imagens aqui ou selecione fotos do defeito, peças danificadas ou comprovantes (PNG, JPG, WebP)
+                                            </p>
                                         </div>
                                         <div className="flex items-center gap-2 flex-wrap shrink-0">
                                             <label className={`cursor-pointer inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 !text-white text-xs font-bold px-3 py-2 rounded-md transition-colors ${isUploadingPhotos ? 'opacity-50 pointer-events-none' : ''}`}>
@@ -3717,16 +3978,15 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
                                             {formData.photoAttachments.map((photo, idx) => {
                                                 const trimmed = photo.trim();
-                                                const photoSrc = trimmed.startsWith('data:') || trimmed.startsWith('blob:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')
-                                                    ? trimmed
-                                                    : (trimmed.startsWith('/api/uploads/')
-                                                        ? trimmed
-                                                        : (trimmed.startsWith('/uploads/')
-                                                            ? `/api${trimmed}`
-                                                            : (trimmed.startsWith('/') ? `/api/uploads${trimmed}` : `/api/uploads/maintenance/${trimmed}`)));
+                                                const photoSrc = resolveEvidencePhotoSrc(photo);
 
                                                 return (
-                                                    <div key={idx} className="relative group border border-gray-700 rounded-lg overflow-hidden bg-black/60 aspect-video flex items-center justify-center">
+                                                    <div
+                                                        key={idx}
+                                                        onClick={() => handleOpenPhotoEditor(idx, photoSrc)}
+                                                        title="Clique na imagem para ajustar posição e enquadramento"
+                                                        className="relative group border border-gray-700 hover:border-cyan-500/70 rounded-lg overflow-hidden bg-black/60 aspect-video flex items-center justify-center cursor-pointer transition-colors"
+                                                    >
                                                         <img
                                                             src={photoSrc}
                                                             alt={`Evidência ${idx + 1}`}
@@ -3760,16 +4020,42 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                             </span>
                                                             <span className="text-[9px] text-amber-400">Arquivo antigo indisponível (envie novamente)</span>
                                                         </div>
-                                                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                                                            <a href={photoSrc} target="_blank" rel="noreferrer" title="Visualizar em tamanho real" className="p-1.5 bg-gray-900/80 rounded-full text-white hover:bg-gray-800">
+                                                        <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleOpenPhotoEditor(idx, photoSrc);
+                                                                }}
+                                                                title="Ajustar posição / enquadramento"
+                                                                className="p-1.5 bg-cyan-600/90 rounded-full text-white hover:bg-cyan-700"
+                                                            >
+                                                                <Move className="h-4 w-4" />
+                                                            </button>
+                                                            <a
+                                                                href={photoSrc}
+                                                                target="_blank"
+                                                                rel="noreferrer"
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                title="Visualizar em tamanho real"
+                                                                className="p-1.5 bg-gray-900/80 rounded-full text-white hover:bg-gray-800"
+                                                            >
                                                                 <LucideImage className="h-4 w-4" />
                                                             </a>
-                                                            <button type="button" onClick={() => handleRemovePhoto(idx)} title="Remover foto" className="p-1.5 bg-red-600/80 rounded-full text-white hover:bg-red-700">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleRemovePhoto(idx);
+                                                                }}
+                                                                title="Remover foto"
+                                                                className="p-1.5 bg-red-600/80 rounded-full text-white hover:bg-red-700"
+                                                            >
                                                                 <Trash2 className="h-4 w-4" />
                                                             </button>
                                                         </div>
                                                         <div className="absolute bottom-1 left-1 bg-black/70 px-1.5 py-0.5 rounded text-[10px] !text-white pointer-events-none">
-                                                            Foto #{idx + 1}
+                                                            Foto #{idx + 1} · clique p/ ajustar
                                                         </div>
                                                     </div>
                                                 );
@@ -4828,8 +5114,8 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                             value={selectedSupplierId}
                                             fallbackLabel={selectedSupplierName || undefined}
                                             onChange={(val, opt) => {
-                                                setSelectedSupplierId(val);
-                                                setSelectedSupplierName(opt ? opt.label : val);
+                                                setSelectedSupplierId(val || '');
+                                                setSelectedSupplierName(opt ? opt.label : (val || ''));
                                             }}
                                             options={supplierOptions}
                                             placeholder="Selecione o prestador de serviços..."
@@ -5016,6 +5302,15 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     order={pdfPreviewOrder}
                     pdfBlob={pdfPreviewBlob}
                     initialBlankMode={isBlankPdfMode}
+                />
+
+                {/* Modal de Ajuste de Posição e Enquadramento da Evidência */}
+                <EvidenceImageEditorModal
+                    isOpen={Boolean(editingPhoto)}
+                    imageSrc={editingPhoto?.src || ''}
+                    photoLabel={editingPhoto ? `Foto #${editingPhoto.idx + 1}` : undefined}
+                    onClose={() => setEditingPhoto(null)}
+                    onSave={handleSaveEditedPhoto}
                 />
             </>
         );

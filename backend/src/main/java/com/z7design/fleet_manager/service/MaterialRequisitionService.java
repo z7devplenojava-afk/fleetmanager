@@ -109,17 +109,25 @@ public class MaterialRequisitionService {
         boolean isStandalone = Boolean.TRUE.equals(dto.getStandalone()) || dto.getWorkOrderId() == null;
         String reqNumber = (isStandalone ? "REQ-AV-" : "REQ-") + (System.currentTimeMillis() % 1000000);
 
-        // Validar OS e Veículo
+        // Validar OS e Veículo (garantindo isolamento multi-empresa)
         FleetWorkOrder workOrder = null;
         Vehicle vehicle = null;
         if (dto.getWorkOrderId() != null) {
             workOrder = workOrderRepository.findById(dto.getWorkOrderId()).orElse(null);
-            if (workOrder != null && workOrder.getVehicle() != null) {
-                vehicle = workOrder.getVehicle();
+            if (workOrder != null) {
+                if (workOrder.getCompanyId() != null && !companyId.equals(workOrder.getCompanyId())) {
+                    throw new org.springframework.security.access.AccessDeniedException("Ordem de serviço não pertence à empresa ativa.");
+                }
+                if (workOrder.getVehicle() != null) {
+                    vehicle = workOrder.getVehicle();
+                }
             }
         }
         if (vehicle == null && dto.getVehicleId() != null) {
             vehicle = vehicleRepository.findById(dto.getVehicleId()).orElse(null);
+            if (vehicle != null && vehicle.getCompanyId() != null && !companyId.equals(vehicle.getCompanyId())) {
+                throw new org.springframework.security.access.AccessDeniedException("Veículo não pertence à empresa ativa.");
+            }
         }
 
         VehicleBattery linkedBattery = null;
@@ -434,7 +442,23 @@ public class MaterialRequisitionService {
     @Transactional(readOnly = true)
     public List<MaterialRequisitionDTO> getRequisitionsByWorkOrderId(UUID workOrderId) {
         if (workOrderId == null) return java.util.Collections.emptyList();
+        UUID companyId = TenantContext.get();
         List<MaterialRequisition> list = requisitionRepository.findByWorkOrderIdOrderByCreatedAtDesc(workOrderId);
+        if (list == null || list.isEmpty()) return java.util.Collections.emptyList();
+        return list.stream()
+                .filter(r -> companyId == null || r.getCompanyId() == null || companyId.equals(r.getCompanyId()))
+                .map(this::toDTO)
+                .filter(dto -> dto != null)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<MaterialRequisitionDTO> getRequisitionsByVehicleId(UUID vehicleId) {
+        if (vehicleId == null) return java.util.Collections.emptyList();
+        UUID companyId = TenantContext.get();
+        List<MaterialRequisition> list = companyId != null
+                ? requisitionRepository.findByCompanyIdAndVehicleOrWorkOrderVehicle(companyId, vehicleId)
+                : requisitionRepository.findByVehicleOrWorkOrderVehicle(vehicleId);
         if (list == null || list.isEmpty()) return java.util.Collections.emptyList();
         return list.stream().map(this::toDTO).filter(dto -> dto != null).collect(Collectors.toList());
     }

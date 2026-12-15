@@ -238,7 +238,7 @@
       width: 38%;
       color: #111827;
       font-size: 10.5px;
-      font-weight: 500;
+      font-weight: normal;
     }
 
     .col-sit {
@@ -331,7 +331,7 @@
       border: 1px solid #d0d0d0;
       border-radius: 3px;
       padding: 2px;
-      background-color: #fafafa;
+      background-color: #ffffff;
       text-align: center;
       box-sizing: border-box;
       height: 75px;
@@ -339,11 +339,10 @@
     }
 
     .foto-img {
-      width: 100%;
-      max-width: 155px;
-      height: 70px;
+      width: auto;
+      max-width: 100%;
+      height: auto;
       max-height: 70px;
-      object-fit: cover;
       display: block;
       margin: 0 auto;
       border-radius: 2px;
@@ -368,6 +367,40 @@
       border-collapse: collapse;
       margin-top: 3px;
       page-break-inside: avoid;
+    }
+
+    table.reparos-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      border: 1.2px solid #222;
+    }
+
+    table.reparos-table th {
+      background-color: #f3f4f6;
+      color: #111111;
+      font-size: 10px;
+      font-weight: bold;
+      text-align: center;
+      text-transform: uppercase;
+      padding: 4px 6px;
+      border: 1px solid #222;
+    }
+
+    table.reparos-table td.reparo-line {
+      height: 16px;
+      padding: 2px 6px;
+      border-bottom: 1px solid #333;
+      border-left: 1px solid #222;
+      border-right: 1px solid #222;
+      font-size: 9.5px;
+      color: #222222;
+    }
+
+    table.reparos-table td.reparo-line.filled {
+      font-weight: bold;
+      font-style: italic;
+      color: #1b5e20;
     }
 
     .sign-table td {
@@ -607,16 +640,32 @@
               <span th:if="${cItem['observacao'] != null}" th:text="${cItem['observacao']}"></span>
               <span th:if="${cItem['reparoRealizado'] != null and !#strings.isEmpty(cItem['reparoRealizado'])}"
                     th:text="${(cItem['observacao'] != null ? ' | Reparo: ' : 'Reparo: ') + cItem['reparoRealizado']}"></span>
-              <span th:if="${cItem['quantidadePecas'] != null or cItem['valorPeca'] != null}" style="display: block; font-weight: bold; color: #1e3a8a; margin-top: 2px;">
-                <span th:if="${cItem['quantidadePecas'] != null}" th:text="'Qtd Peças: ' + ${cItem['quantidadePecas']}"></span>
-                <span th:if="${cItem['quantidadePecas'] != null and cItem['valorPeca'] != null}"> &bull; </span>
-                <span th:if="${cItem['valorPeca'] != null}" th:text="'Valor: R$ ' + ${#numbers.formatDecimal(cItem['valorPeca'], 1, 'POINT', 2, 'COMMA')}"></span>
+              <span th:if="${(cItem['quantidadePecas'] != null and cItem['quantidadePecas'] > 0) or (cItem['valorPeca'] != null and cItem['valorPeca'] > 0)}" style="display: block; font-weight: bold; color: #1e3a8a; margin-top: 2px;">
+                <span th:if="${cItem['quantidadePecas'] != null and cItem['quantidadePecas'] > 0}" th:text="'Qtd Peças: ' + ${cItem['quantidadePecas']}"></span>
+                <span th:if="${cItem['quantidadePecas'] != null and cItem['quantidadePecas'] > 0 and cItem['valorPeca'] != null and cItem['valorPeca'] > 0}"> &bull; </span>
+                <span th:if="${cItem['valorPeca'] != null and cItem['valorPeca'] > 0}" th:text="'Valor: R$ ' + ${#numbers.formatDecimal(cItem['valorPeca'], 1, 'POINT', 2, 'COMMA')}"></span>
               </span>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <!-- Descrição dos Reparos Realizados logo após o último grupo de itens -->
+    <table class="reparos-table">
+      <thead>
+        <tr>
+          <th>DESCRIÇÃO DOS REPAROS REALIZADOS</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr th:each="repLine : ${maintenancePerformedLines}">
+          <td class="reparo-line"
+              th:classappend="${repLine != null and repLine != '' ? ' filled' : ''}"
+              th:text="${repLine != null and repLine != '' ? repLine : '&#160;'}">&#160;</td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 
   <!-- PEÇAS E MATERIAIS UTILIZADOS (SE HOUVER) -->
@@ -626,10 +675,10 @@
       <thead>
         <tr>
           <th style="width: 14%;">CÓDIGO</th>
-          <th style="width: 46%; text-align: left;">DESCRIÇÃO DA PEÇA / SERVIÇO</th>
+          <th style="text-align: left;">DESCRIÇÃO DA PEÇA / SERVIÇO</th>
           <th style="width: 12%;">QTD</th>
-          <th style="width: 14%; text-align: right;">VALOR UNIT.</th>
-          <th style="width: 14%; text-align: right;">VALOR TOTAL</th>
+          <th style="width: 14%; text-align: right;" th:if="${hasItemValues}">VALOR UNIT.</th>
+          <th style="width: 14%; text-align: right;" th:if="${hasItemValues}">VALOR TOTAL</th>
         </tr>
       </thead>
       <tbody>
@@ -637,15 +686,15 @@
           <td style="text-align: center; font-size: 11px;" th:text="${it.codigo}">-</td>
           <td style="font-size: 11px; font-weight: 500;" th:text="${it.descricao}">Descrição</td>
           <td style="text-align: center; font-size: 11px;" th:text="${it.quantidade}">1</td>
-          <td style="text-align: right; font-size: 11px;" th:text="${it.unitario}">R$ 0,00</td>
-          <td style="text-align: right; font-size: 11px; font-weight: bold;" th:text="${it.total}">R$ 0,00</td>
+          <td style="text-align: right; font-size: 11px;" th:if="${hasItemValues}" th:text="${it.unitario}">R$ 0,00</td>
+          <td style="text-align: right; font-size: 11px; font-weight: bold;" th:if="${hasItemValues}" th:text="${it.total}">R$ 0,00</td>
         </tr>
       </tbody>
     </table>
-    <div style="text-align: right; margin-top: 4px; font-size: 11px; padding: 2px 4px; background-color: #f9fafb; border: 1px solid #e5e7eb;">
-      <span><strong>Custo Peças:</strong> <span th:text="${partsCost}">R$ 0,00</span></span>
-      <span style="margin-left: 14px;"><strong>Mão de Obra:</strong> <span th:text="${laborCost}">R$ 0,00</span></span>
-      <span style="margin-left: 14px;"><strong>Total Geral:</strong> <span style="color: #2e7d32; font-weight: bold;" th:text="${totalCost}">R$ 0,00</span></span>
+    <div th:if="${hasCosts}" style="text-align: right; margin-top: 4px; font-size: 11px; padding: 2px 4px; background-color: #f9fafb; border: 1px solid #e5e7eb;">
+      <span th:if="${hasPartsCost}"><strong>Custo Peças:</strong> <span th:text="${partsCost}">R$ 0,00</span></span>
+      <span th:if="${hasLaborCost}" th:style="${hasPartsCost ? 'margin-left: 14px;' : ''}"><strong>Mão de Obra:</strong> <span th:text="${laborCost}">R$ 0,00</span></span>
+      <span th:if="${hasTotalCost}" th:style="${(hasPartsCost or hasLaborCost) ? 'margin-left: 14px;' : ''}"><strong>Total Geral:</strong> <span style="color: #2e7d32; font-weight: bold;" th:text="${totalCost}">R$ 0,00</span></span>
     </div>
   </div>
 
@@ -657,7 +706,7 @@
       <tr th:each="row : ${photoRows}">
         <td class="foto-cell" th:each="photo : ${row}">
           <div class="foto-container">
-            <img class="foto-img" th:src="${photo}" alt="Evidência Fotográfica" width="155" height="70" />
+            <img class="foto-img" th:src="${photo}" alt="Evidência Fotográfica" />
           </div>
         </td>
         <td class="foto-cell" th:if="${#lists.size(row) == 1}"></td>

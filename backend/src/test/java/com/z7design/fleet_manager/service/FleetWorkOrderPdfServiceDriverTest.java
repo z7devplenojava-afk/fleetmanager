@@ -1,6 +1,8 @@
 package com.z7design.fleet_manager.service;
 
+import com.z7design.fleet_manager.model.ChecklistItem;
 import com.z7design.fleet_manager.model.FleetWorkOrder;
+import com.z7design.fleet_manager.model.FleetWorkOrderChecklist;
 import com.z7design.fleet_manager.model.Garage;
 import com.z7design.fleet_manager.model.Vehicle;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -25,11 +27,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -225,6 +230,102 @@ class FleetWorkOrderPdfServiceDriverTest {
             String text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
             assertTrue(text.contains("Unidade Moeda - Sede — Rua dos Esportes, 45, Centro, Moeda - MG - CEP 35470-000"),
                     () -> "PDF text did not contain expected fallback garage address: " + text);
+        }
+    }
+
+    @Test
+    @DisplayName("exibe OK em vez de X quando checklist preenchido e card DESCRIÇÃO DOS REPAROS REALIZADOS logo após checklist")
+    void rendersOkTextAndRepairsCardAfterChecklist() throws Exception {
+        UUID companyId = UUID.randomUUID();
+        UUID workOrderId = UUID.randomUUID();
+
+        Vehicle vehicle = new Vehicle();
+        vehicle.setCompanyId(companyId);
+        vehicle.setPlate("GTN7B68");
+        vehicle.setBrand("MBB");
+        vehicle.setModel("SPRINTER");
+
+        ChecklistItem masterItem = ChecklistItem.builder()
+                .id(UUID.randomUUID())
+                .categoria("GRUPO 18 – GERAL")
+                .descricao("LAVAR E LIMPAR - Lavar internamente, externamente e chassi por baixo.")
+                .vehicleTypeApplicable("VAN")
+                .ativo(true)
+                .build();
+
+        FleetWorkOrder order = FleetWorkOrder.builder()
+                .id(workOrderId)
+                .companyId(companyId)
+                .osNumber("OS-2026-000098")
+                .vehicle(vehicle)
+                .status(FleetWorkOrder.WorkOrderStatus.OPEN)
+                .maintenanceType(FleetWorkOrder.MaintenanceType.PREVENTIVA)
+                .preventiveModel("MODELO_VAN")
+                .maintenancePerformed("TROCOU ÓLEO MOTOR;\nTROCOU FILTRO LUBRIFICANTE;")
+                .build();
+
+        FleetWorkOrderChecklist item = FleetWorkOrderChecklist.builder()
+                .id(UUID.randomUUID())
+                .workOrder(order)
+                .checklistItem(masterItem)
+                .situacao(FleetWorkOrderChecklist.ChecklistStatus.OK)
+                .build();
+        order.setChecklistItems(List.of(item));
+
+        when(repository.findById(workOrderId)).thenReturn(Optional.of(order));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.empty());
+
+        byte[] pdf = service.generatePdf(workOrderId, false, "MODELO_VAN");
+        assertNotNull(pdf);
+        try (PDDocument doc = PDDocument.load(pdf)) {
+            String text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertTrue(text.contains("LAVAR E LIMPAR"), () -> "Missing checklist item: " + text);
+            assertTrue(text.contains("OK"), () -> "Expected OK text in checklist: " + text);
+            assertFalse(text.contains("Situação X"), () -> "Unexpected X mark in filled OK checklist: " + text);
+            assertTrue(text.contains("DESCRIÇÃO DOS REPAROS REALIZADOS"), () -> "Missing repairs card title: " + text);
+            assertTrue(text.contains("TROCOU ÓLEO MOTOR;"), () -> "Missing repair line 1: " + text);
+            assertTrue(text.contains("TROCOU FILTRO LUBRIFICANTE;"), () -> "Missing repair line 2: " + text);
+            assertFalse(text.contains("RESUMO DE CUSTOS"), () -> "Zero-cost summary should be hidden: " + text);
+            assertFalse(text.contains("R$ 0,00"), () -> "Zero cost R$ 0,00 should be hidden: " + text);
+        }
+    }
+
+    @Test
+    @DisplayName("exibe no Resumo de Custos apenas os campos de valor maiores que zero")
+    void rendersOnlyNonZeroCostFieldsInPdf() throws Exception {
+        UUID companyId = UUID.randomUUID();
+        UUID workOrderId = UUID.randomUUID();
+
+        Vehicle vehicle = new Vehicle();
+        vehicle.setCompanyId(companyId);
+        vehicle.setPlate("GTN7B68");
+        vehicle.setBrand("MBB");
+        vehicle.setModel("SPRINTER");
+
+        FleetWorkOrder order = FleetWorkOrder.builder()
+                .id(workOrderId)
+                .companyId(companyId)
+                .osNumber("OS-2026-000099")
+                .vehicle(vehicle)
+                .status(FleetWorkOrder.WorkOrderStatus.OPEN)
+                .maintenanceType(FleetWorkOrder.MaintenanceType.CORRETIVA)
+                .laborCost(BigDecimal.ZERO)
+                .partsCost(new BigDecimal("4600.00"))
+                .totalCost(new BigDecimal("4600.00"))
+                .build();
+
+        when(repository.findById(workOrderId)).thenReturn(Optional.of(order));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.empty());
+
+        byte[] pdf = service.generatePdf(workOrderId, false, "MODELO_1");
+        assertNotNull(pdf);
+        try (PDDocument doc = PDDocument.load(pdf)) {
+            String text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertTrue(text.contains("RESUMO DE CUSTOS"), () -> "Expected cost summary section: " + text);
+            assertFalse(text.contains("Mão de Obra:"), () -> "Zero labor cost row should be hidden: " + text);
+            assertTrue(text.contains("Peças / Materiais:"), () -> "Expected non-zero parts cost row: " + text);
+            assertTrue(text.contains("4.600,00"), () -> "Expected formatted parts cost: " + text);
+            assertTrue(text.contains("TOTAL GERAL:"), () -> "Expected non-zero total row: " + text);
         }
     }
 }

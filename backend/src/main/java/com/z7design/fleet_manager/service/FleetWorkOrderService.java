@@ -713,10 +713,19 @@ public class FleetWorkOrderService {
             entity.setVehicle(newVehicle);
         }
 
+        java.util.Set<String> cleared = dto.getClearedFields() != null
+                ? new java.util.HashSet<>(dto.getClearedFields())
+                : java.util.Collections.emptySet();
+
         if (dto.getMaintenanceType() != null) entity.setMaintenanceType(dto.getMaintenanceType());
         if (dto.getPriority() != null) entity.setPriority(dto.getPriority());
-        if (dto.getMechanicName() != null) entity.setMechanicName(dto.getMechanicName());
-        if (dto.getMechanicId() != null) entity.setMechanicId(dto.getMechanicId());
+        if (cleared.contains("mechanic")) {
+            entity.setMechanicId(null);
+            entity.setMechanicName(null);
+        } else {
+            if (dto.getMechanicName() != null) entity.setMechanicName(dto.getMechanicName());
+            if (dto.getMechanicId() != null) entity.setMechanicId(dto.getMechanicId());
+        }
         if (dto.getLaborType() != null) entity.setLaborType(dto.getLaborType());
         if (dto.getPlannedDate() != null) entity.setPlannedDate(dto.getPlannedDate());
         if (dto.getActualDate() != null) entity.setActualDate(dto.getActualDate());
@@ -725,13 +734,19 @@ public class FleetWorkOrderService {
         if (dto.getStopTime() != null) entity.setStopTime(dto.getStopTime());
         if (dto.getExitDate() != null) entity.setExitDate(dto.getExitDate());
         if (dto.getExitTime() != null) entity.setExitTime(dto.getExitTime());
-        if (dto.getAggregateInfo() != null) entity.setAggregateInfo(dto.getAggregateInfo());
+        if (cleared.contains("aggregateInfo")) {
+            entity.setAggregateInfo(null);
+        } else if (dto.getAggregateInfo() != null) {
+            entity.setAggregateInfo(dto.getAggregateInfo());
+        }
         if (dto.getAnomaliesDescription() != null) entity.setAnomaliesDescription(dto.getAnomaliesDescription());
         if (dto.getOtherDescription() != null) entity.setOtherDescription(dto.getOtherDescription());
         if (dto.getMaintenancePerformed() != null) entity.setMaintenancePerformed(dto.getMaintenancePerformed());
 
-        // Garagem: atualiza quando informada explicitamente
-        if (dto.getGarageId() != null) {
+        // Garagem: limpa se solicitado ou atualiza quando informada explicitamente
+        if (cleared.contains("garage")) {
+            entity.setGarage(null);
+        } else if (dto.getGarageId() != null) {
             entity.setGarage(garageRepository.findById(dto.getGarageId()).orElse(null));
         } else if (dto.getGarageName() != null && !dto.getGarageName().isBlank()) {
             UUID compId = entity.getCompany() != null ? entity.getCompany().getId() : null;
@@ -739,21 +754,26 @@ public class FleetWorkOrderService {
         }
 
         // Cliente
-        if (dto.getClientId() != null) {
+        if (cleared.contains("client")) {
+            entity.setClientId(null);
+        } else if (dto.getClientId() != null) {
             entity.setClientId(dto.getClientId());
         }
 
         // Alocação: Obra (Cliente) / Setor
-        if (dto.getWorkPostId() != null) {
+        if (cleared.contains("workPost")) {
+            entity.setWorkPost(null);
+            entity.setSectorId(null);
+        } else if (dto.getWorkPostId() != null) {
             entity.setWorkPost(workPostRepository.findById(dto.getWorkPostId()).orElse(null));
             entity.setSectorId(dto.getWorkPostId());
-            if (entity.getClientId() == null && entity.getWorkPost() != null && entity.getWorkPost().getClient() != null) {
+            if (!cleared.contains("client") && entity.getClientId() == null && entity.getWorkPost() != null && entity.getWorkPost().getClient() != null) {
                 entity.setClientId(entity.getWorkPost().getClient().getId());
             }
         } else if (dto.getSectorId() != null) {
             entity.setWorkPost(workPostRepository.findById(dto.getSectorId()).orElse(null));
             entity.setSectorId(dto.getSectorId());
-            if (entity.getClientId() == null && entity.getWorkPost() != null && entity.getWorkPost().getClient() != null) {
+            if (!cleared.contains("client") && entity.getClientId() == null && entity.getWorkPost() != null && entity.getWorkPost().getClient() != null) {
                 entity.setClientId(entity.getWorkPost().getClient().getId());
             }
         } else if (entity.getVehicle() != null && entity.getVehicle().getWorkPostId() != null
@@ -761,15 +781,27 @@ public class FleetWorkOrderService {
             entity.setWorkPost(workPostRepository.findById(entity.getVehicle().getWorkPostId()).orElse(null));
             if (entity.getWorkPost() != null) {
                 entity.setSectorId(entity.getWorkPost().getId());
-                if (entity.getClientId() == null && entity.getWorkPost().getClient() != null) {
+                if (!cleared.contains("client") && entity.getClientId() == null && entity.getWorkPost().getClient() != null) {
                     entity.setClientId(entity.getWorkPost().getClient().getId());
                 }
             }
         }
-        if (dto.getSectorId() != null) entity.setSectorId(dto.getSectorId());
-        if (dto.getRequesterId() != null) entity.setRequesterId(dto.getRequesterId());
-        if (dto.getResponsibleId() != null) entity.setResponsibleId(dto.getResponsibleId());
-        if (dto.getSupervisorId() != null) entity.setSupervisorId(dto.getSupervisorId());
+        if (!cleared.contains("workPost") && dto.getSectorId() != null) entity.setSectorId(dto.getSectorId());
+        if (cleared.contains("requester")) {
+            entity.setRequesterId(null);
+        } else if (dto.getRequesterId() != null) {
+            entity.setRequesterId(dto.getRequesterId());
+        }
+        if (cleared.contains("responsible")) {
+            entity.setResponsibleId(null);
+        } else if (dto.getResponsibleId() != null) {
+            entity.setResponsibleId(dto.getResponsibleId());
+        }
+        if (cleared.contains("supervisor")) {
+            entity.setSupervisorId(null);
+        } else if (dto.getSupervisorId() != null) {
+            entity.setSupervisorId(dto.getSupervisorId());
+        }
 
         if (dto.getResponsibleSignature() != null) {
             String nextRespSig = dto.getResponsibleSignature().trim();
@@ -795,12 +827,20 @@ public class FleetWorkOrderService {
                 entity.setSupervisorSignatureDate(java.time.LocalDateTime.now());
             }
         }
-        if (dto.getDriverName() != null) entity.setDriverName(dto.getDriverName());
+        if (cleared.contains("driver")) {
+            entity.setDriverName(null);
+        } else if (dto.getDriverName() != null) {
+            entity.setDriverName(dto.getDriverName());
+        }
         if (dto.getRequestDate() != null) entity.setRequestDate(dto.getRequestDate());
         if (dto.getServicesVerified() != null) entity.setServicesVerified(dto.getServicesVerified());
         if (dto.getReleaseDate() != null) entity.setReleaseDate(dto.getReleaseDate());
         if (dto.getReleaseTime() != null) entity.setReleaseTime(dto.getReleaseTime());
-        if (dto.getReleasedByName() != null) entity.setReleasedByName(dto.getReleasedByName());
+        if (cleared.contains("releasedByName")) {
+            entity.setReleasedByName(null);
+        } else if (dto.getReleasedByName() != null) {
+            entity.setReleasedByName(dto.getReleasedByName());
+        }
         if (dto.getPreventiveControlTypes() != null) {
             entity.setPreventiveControlTypes(dto.getPreventiveControlTypes().isEmpty()
                     ? null
@@ -840,17 +880,22 @@ public class FleetWorkOrderService {
         if (dto.getPhotoAttachments() != null) entity.setPhotoAttachments(dto.getPhotoAttachments());
 
         // ── Execução: Atualiza Datas de Início/Fim e recalcula duração ──────────────────────
-        if (dto.getExecutionStartDate() != null) {
+        if (cleared.contains("executionStartDate")) {
+            entity.setExecutionStartDate(null);
+        } else if (dto.getExecutionStartDate() != null) {
             entity.setExecutionStartDate(dto.getExecutionStartDate());
         }
-        if (dto.getExecutionEndDate() != null) {
+        if (cleared.contains("executionEndDate")) {
+            entity.setExecutionEndDate(null);
+        } else if (dto.getExecutionEndDate() != null) {
             entity.setExecutionEndDate(dto.getExecutionEndDate());
         }
         if (dto.getExecutionStartJustification() != null) {
             entity.setExecutionStartJustification(dto.getExecutionStartJustification());
         }
-        // Auto-calcula a duração toda vez que qualquer data de execução é fornecida
-        if (dto.getExecutionStartDate() != null || dto.getExecutionEndDate() != null) {
+        // Auto-calcula a duração toda vez que qualquer data de execução é fornecida ou limpa
+        if (dto.getExecutionStartDate() != null || dto.getExecutionEndDate() != null
+                || cleared.contains("executionStartDate") || cleared.contains("executionEndDate")) {
             entity.recalculateExecutionDuration();
         }
 

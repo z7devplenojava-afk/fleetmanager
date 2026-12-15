@@ -199,80 +199,100 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
   return (
     <div ref={containerRef} className={cn('relative w-full min-w-0 max-w-full', className)}>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!disabled) {
-            setOpen(prev => !prev);
-          }
-        }}
-        onKeyDown={(e) => {
-          if (!disabled && !open && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-            setOpen(true);
-            setSearchQuery(e.key);
-          }
-        }}
+      <div
         className={cn(
-          'w-full min-w-0 max-w-full overflow-hidden rounded-md border transition-all flex items-center justify-between gap-2 text-left',
-          size === 'lg'
-            ? 'min-h-[50px] sm:min-h-[48px] px-3.5 py-2.5 text-sm sm:text-base'
-            : 'min-h-[38px] px-3 py-1.5 text-xs sm:text-sm',
-          buttonClassName || 'border-slate-300 dark:border-gray-600 bg-white dark:bg-seguranca-black text-slate-900 dark:text-white hover:border-slate-400 dark:hover:border-gray-500 focus:outline-none focus:border-blue-500 dark:focus:border-seguranca-yellow',
+          'w-full min-w-0 max-w-full overflow-hidden rounded-md border transition-all flex items-center justify-between gap-1',
+          buttonClassName || 'border-slate-300 dark:border-gray-600 bg-white dark:bg-seguranca-black text-slate-900 dark:text-white hover:border-slate-400 dark:hover:border-gray-500 focus-within:border-blue-500 dark:focus-within:border-seguranca-yellow',
           open && 'border-blue-500 dark:border-seguranca-yellow ring-1 ring-blue-500/30 dark:ring-seguranca-yellow/30',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
       >
-        <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
-          {selectedOption ? (
-            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-              <span className={cn('font-bold text-slate-900 dark:text-white truncate', size === 'lg' ? 'text-base sm:text-lg' : 'text-xs sm:text-sm')}>
-                {selectedOption.label}
-              </span>
-              {selectedOption.badge && (
-                <Badge className={cn('px-1.5 py-0 h-4 shrink-0 font-mono', size === 'lg' ? 'text-[11px] h-5' : 'text-[10px]', selectedOption.badgeColor || 'bg-blue-100 dark:bg-seguranca-yellow/20 text-blue-800 dark:text-seguranca-yellow border border-blue-200 dark:border-seguranca-yellow/30')}>
-                  {selectedOption.badge}
-                </Badge>
-              )}
-              {selectedOption.subtitle && (
-                <span className={cn('text-slate-500 dark:text-gray-400 truncate min-w-0 shrink hidden sm:inline', size === 'lg' ? 'text-xs sm:text-sm' : 'text-xs')}>
-                  ({selectedOption.subtitle})
-                </span>
-              )}
-            </div>
-          ) : fallbackLabel ? (
-            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-              <span className={cn('font-bold text-slate-900 dark:text-white truncate', size === 'lg' ? 'text-base sm:text-lg' : 'text-xs sm:text-sm')}>
-                {fallbackLabel}
-              </span>
-              <Badge className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-mono bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-700/60">
-                Selecionado
-              </Badge>
-            </div>
-          ) : (
-            <span className={cn('text-slate-400 dark:text-gray-400 truncate', size === 'lg' ? 'text-sm sm:text-base' : 'text-xs sm:text-sm')}>
-              {placeholder}
-            </span>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!disabled) {
+              setOpen(prev => !prev);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (!disabled && !open && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+              setOpen(true);
+              setSearchQuery(e.key);
+            }
+          }}
+          className={cn(
+            'flex-1 min-w-0 flex items-center gap-2 text-left bg-transparent border-0 focus:outline-none',
+            size === 'lg'
+              ? 'min-h-[48px] pl-3.5 pr-1 py-2 text-sm sm:text-base'
+              : 'min-h-[36px] pl-3 pr-1 py-1.5 text-xs sm:text-sm'
           )}
-        </div>
+        >
+          <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
+            {selectedOption ? (
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <span className={cn('font-bold text-slate-900 dark:text-white truncate', size === 'lg' ? 'text-base sm:text-lg' : 'text-xs sm:text-sm')}>
+                  {selectedOption.label}
+                </span>
+                {selectedOption.badge && (
+                  <Badge className={cn('px-1.5 py-0 h-4 shrink-0 font-mono', size === 'lg' ? 'text-[11px] h-5' : 'text-[10px]', selectedOption.badgeColor || 'bg-blue-100 dark:bg-seguranca-yellow/20 text-blue-800 dark:text-seguranca-yellow border border-blue-200 dark:border-seguranca-yellow/30')}>
+                    {selectedOption.badge}
+                  </Badge>
+                )}
+                {selectedOption.subtitle && (
+                  <span className={cn('text-slate-500 dark:text-gray-400 truncate min-w-0 shrink hidden sm:inline', size === 'lg' ? 'text-xs sm:text-sm' : 'text-xs')}>
+                    ({selectedOption.subtitle})
+                  </span>
+                )}
+              </div>
+            ) : fallbackLabel ? (
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <span className={cn('font-bold text-slate-900 dark:text-white truncate', size === 'lg' ? 'text-base sm:text-lg' : 'text-xs sm:text-sm')}>
+                  {fallbackLabel}
+                </span>
+                <Badge className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-mono bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-700/60">
+                  Selecionado
+                </Badge>
+              </div>
+            ) : (
+              <span className={cn('text-slate-400 dark:text-gray-400 truncate', size === 'lg' ? 'text-sm sm:text-base' : 'text-xs sm:text-sm')}>
+                {placeholder}
+              </span>
+            )}
+          </div>
+        </button>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className={cn('flex items-center gap-1 shrink-0', size === 'lg' ? 'pr-2.5' : 'pr-2')}>
           {(Boolean(value) || Boolean(fallbackLabel)) && !disabled && (
-            <span
-              role="button"
-              onPointerDown={handleClear}
+            <button
+              type="button"
+              aria-label="Limpar seleção"
               onClick={handleClear}
               className="p-1 hover:bg-slate-200 dark:hover:bg-gray-800 rounded text-slate-400 dark:text-gray-400 hover:text-slate-700 dark:hover:text-white transition-colors"
               title="Limpar seleção"
             >
               <X className={size === 'lg' ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
-            </span>
+            </button>
           )}
-          <ChevronsUpDown className={cn('text-slate-400 dark:text-gray-400 opacity-60 transition-transform', open && 'rotate-180 text-blue-500 dark:text-seguranca-yellow opacity-100', size === 'lg' ? 'w-5 h-5' : 'w-4 h-4')} />
+          <button
+            type="button"
+            tabIndex={-1}
+            disabled={disabled}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!disabled) {
+                setOpen(prev => !prev);
+              }
+            }}
+            className="p-0.5 text-slate-400 dark:text-gray-400 bg-transparent border-0 focus:outline-none"
+          >
+            <ChevronsUpDown className={cn('opacity-60 transition-transform', open && 'rotate-180 text-blue-500 dark:text-seguranca-yellow opacity-100', size === 'lg' ? 'w-5 h-5' : 'w-4 h-4')} />
+          </button>
         </div>
-      </button>
+      </div>
 
       {open && (
         <div
