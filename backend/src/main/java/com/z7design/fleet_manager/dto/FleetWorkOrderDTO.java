@@ -48,6 +48,7 @@ public class FleetWorkOrderDTO {
     private String anomaliesDescription;
     private String otherDescription;
     private String maintenancePerformed;
+    private String maintenanceDepartment;
 
     // Alocação do veículo — Obra (Cliente) onde o veículo está alocado
     private UUID workPostId;
@@ -294,6 +295,7 @@ public class FleetWorkOrderDTO {
                 .anomaliesDescription(entity.getAnomaliesDescription())
                 .otherDescription(entity.getOtherDescription())
                 .maintenancePerformed(entity.getMaintenancePerformed())
+                .maintenanceDepartment(entity.getMaintenanceDepartment())
                 .workPostId(workPostId)
                 .workPostName(workPostName)
                 .garageId(garageId)

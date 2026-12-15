@@ -110,6 +110,9 @@ public class FleetWorkOrder implements TenantAware {
     @Column(name = "maintenance_performed", columnDefinition = "TEXT")
     private String maintenancePerformed;
 
+    @Column(name = "maintenance_department", length = 100)
+    private String maintenanceDepartment;
+
     // ── Envolvidos PRD OS ──────────────────────────────────────────
     /**
      * Obra (Posto) em que o veículo está alocado no momento da OS.

@@ -36,11 +36,25 @@ import {
   Filter,
   Check,
   Eye,
+  Pencil,
+  Trash2,
   X,
   MapPin,
   Package
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { StandaloneRequisitionModal } from "@/components/stock/StandaloneRequisitionModal";
+import {
+  materialRequisitionService,
+  MaterialRequisition,
+  getRequisitionStatusDisplay,
+} from "@/services/materialRequisitionService";
 import fleetWorkOrderService, {
   FleetWorkOrder,
   WorkOrderStatus,
@@ -52,7 +66,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { StandardLayout } from "@/components/StandardLayout";
 
-type ViewTab = 'all' | 'my' | 'parts' | 'external' | 'done' | 'kanban' | 'report';
+type ViewTab = 'all' | 'my' | 'parts' | 'requisitions' | 'external' | 'done' | 'kanban' | 'report';
 
 export default function MechanicDashboard() {
   const { toast } = useToast();
@@ -75,6 +89,11 @@ export default function MechanicDashboard() {
   const [reportStatus, setReportStatus] = useState('TODOS');
   const [reportVehicleId, setReportVehicleId] = useState('ALL');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [reqStatusFilter, setReqStatusFilter] = useState<'ALL' | 'RESERVED' | 'WAITING_PURCHASE' | 'WAITING_SUPPLIER' | 'DELIVERED'>('ALL');
+  const [openingPdfId, setOpeningPdfId] = useState<string | null>(null);
+  const [viewingRequisition, setViewingRequisition] = useState<MaterialRequisition | null>(null);
+  const [editingRequisition, setEditingRequisition] = useState<MaterialRequisition | null>(null);
+  const [deletingReqId, setDeletingReqId] = useState<string | null>(null);
 
   useEffect(() => {
     const handleResize = () => setIsMobileView(window.innerWidth < 1024);
@@ -92,6 +111,12 @@ export default function MechanicDashboard() {
   const { data: vehicles = [] } = useQuery<Vehicle[]>({
     queryKey: ['mechanic-vehicles-list'],
     queryFn: () => fleetService.getVehicles()
+  });
+
+  // Busca requisições de peças da empresa
+  const { data: materialRequisitions = [], refetch: refetchRequisitions } = useQuery<MaterialRequisition[]>({
+    queryKey: ['mechanic-material-requisitions'],
+    queryFn: () => materialRequisitionService.listRequisitions(),
   });
 
   const updateStatusMutation = useMutation({
@@ -458,14 +483,21 @@ export default function MechanicDashboard() {
                   </div>
 
                   {/* 3. CLIENTE & OBRA / GARAGEM */}
-                  {(wo.clientName || wo.workPostName || wo.garageName) && (
-                    <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400 truncate bg-slate-950/40 px-2 py-1 rounded border border-slate-800/50">
-                      <MapPin className="h-3 w-3 text-red-400 shrink-0" />
-                      <span className="truncate">
-                        {wo.clientName ? `${wo.clientName}` : ''}
-                        {wo.workPostName ? ` • ${wo.workPostName}` : ''}
-                        {!wo.clientName && !wo.workPostName && wo.garageName ? wo.garageName : ''}
-                      </span>
+                  {(wo.clientName || wo.workPostName || wo.garageName || wo.maintenanceDepartment) && (
+                    <div className="mt-2 flex items-center justify-between gap-1.5 text-[11px] text-slate-400 bg-slate-950/40 px-2 py-1 rounded border border-slate-800/50">
+                      <div className="flex items-center gap-1.5 min-w-0 truncate">
+                        <MapPin className="h-3 w-3 text-red-400 shrink-0" />
+                        <span className="truncate">
+                          {wo.clientName ? `${wo.clientName}` : ''}
+                          {wo.workPostName ? ` • ${wo.workPostName}` : ''}
+                          {!wo.clientName && !wo.workPostName && wo.garageName ? wo.garageName : ''}
+                        </span>
+                      </div>
+                      {wo.maintenanceDepartment && (
+                        <Badge className="bg-slate-800 text-amber-300 border border-slate-700 text-[9px] px-1.5 py-0 shrink-0">
+                          {wo.maintenanceDepartment}
+                        </Badge>
+                      )}
                     </div>
                   )}
                 </div>
@@ -692,6 +724,16 @@ export default function MechanicDashboard() {
 
           <Button
             size="sm"
+            variant={activeTab === 'requisitions' ? 'default' : 'ghost'}
+            onClick={() => setActiveTab('requisitions')}
+            className={activeTab === 'requisitions' ? 'bg-amber-600 hover:bg-amber-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+          >
+            <Package className="w-3.5 h-3.5 mr-1.5 text-amber-400" />
+            Requisições de Peças ({materialRequisitions.length})
+          </Button>
+
+          <Button
+            size="sm"
             variant={activeTab === 'external' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('external')}
             className={activeTab === 'external' ? 'bg-cyan-600 hover:bg-cyan-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
@@ -743,6 +785,243 @@ export default function MechanicDashboard() {
             renderOrdersList(myOrders, "Você não possui nenhuma Ordem de Serviço em execução atribuída a você no momento. Clique na aba 'Todas as OS' para assumir uma O.S.")
           ) : activeTab === 'parts' ? (
             renderOrdersList(waitingPartsOrders, "Nenhuma Ordem de Serviço aguardando peças de estoque ou compras.")
+          ) : activeTab === 'requisitions' ? (
+            <div className="flex-1 p-3 sm:p-6 overflow-y-auto space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                    <Package className="h-5 w-5 text-amber-400" />
+                    Requisições de Peças Solicitadas ao Almoxarifado
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Acompanhe reservas exclusivas, cotações de compra, entregas de fornecedores e gere o PDF oficial de cada requisição.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => setRequisitionModalState({ open: true })}
+                    className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold"
+                  >
+                    <Package className="w-3.5 h-3.5 mr-1.5" />
+                    Nova Requisição de Peças
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: 'ALL', label: `Todas (${materialRequisitions.length})` },
+                  { key: 'RESERVED', label: 'Reservado' },
+                  { key: 'WAITING_PURCHASE', label: 'Aguardando Compra de Item' },
+                  { key: 'WAITING_SUPPLIER', label: 'Aguardando Entrega do Item pelo Fornecedor' },
+                  { key: 'DELIVERED', label: 'Instalado / Baixado' },
+                ].map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setReqStatusFilter(pill.key as any)}
+                    className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                      reqStatusFilter === pill.key
+                        ? 'bg-amber-600 border-amber-500 text-white'
+                        : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+
+              <Card className="bg-slate-900 border-slate-800">
+                <CardContent className="p-0 overflow-x-auto">
+                  {(() => {
+                    const q = searchTerm.toLowerCase().trim();
+                    const list = materialRequisitions.filter((req) => {
+                      if (reqStatusFilter === 'RESERVED' && !['RESERVED_STOCK', 'AVAILABLE_FOR_INSTALLATION'].includes(req.status)) return false;
+                      if (reqStatusFilter === 'WAITING_PURCHASE' && !['WAITING_QUOTES', 'QUOTES_RECEIVED', 'APPROVED_BY_MANAGER', 'PENDING_CHECK'].includes(req.status)) return false;
+                      if (reqStatusFilter === 'WAITING_SUPPLIER' && !['OC_GENERATED', 'WAITING_DELIVERY'].includes(req.status)) return false;
+                      if (reqStatusFilter === 'DELIVERED' && req.status !== 'INSTALLED_COMPLETED') return false;
+                      if (!q) return true;
+                      return (
+                        (req.requisitionNumber || '').toLowerCase().includes(q) ||
+                        (req.itemName || '').toLowerCase().includes(q) ||
+                        (req.workOrderNumber || '').toLowerCase().includes(q) ||
+                        (req.vehiclePlate || '').toLowerCase().includes(q) ||
+                        (req.requesterName || '').toLowerCase().includes(q) ||
+                        (req.originDepartment || '').toLowerCase().includes(q)
+                      );
+                    });
+
+                    if (list.length === 0) {
+                      return (
+                        <div className="py-12 text-center text-sm text-slate-400">
+                          Nenhuma requisição encontrada para este filtro.
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase text-[10px] tracking-wider">
+                            <th className="py-3 px-4">Nº Req. / Data</th>
+                            <th className="py-3 px-4">Item / Material</th>
+                            <th className="py-3 px-4">OS / Veículo</th>
+                            <th className="py-3 px-4">Departamento</th>
+                            <th className="py-3 px-4">Requerente</th>
+                            <th className="py-3 px-4">Status</th>
+                            <th className="py-3 px-4 text-right">Ações</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {list.map((req) => {
+                            const statusDisplay = getRequisitionStatusDisplay(req.status, req.statusDescription);
+                            const isEditableOrDeletable = ['PENDING_CHECK', 'RESERVED_STOCK', 'WAITING_QUOTES'].includes(req.status);
+                            return (
+                              <tr key={req.id} className="hover:bg-slate-800/40">
+                                <td className="py-3 px-4 font-mono">
+                                  <div className="font-bold text-amber-300">#{req.requisitionNumber}</div>
+                                  <div className="text-[10px] text-slate-500">
+                                    {req.createdAt ? new Date(req.createdAt).toLocaleString('pt-BR') : '-'}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="font-semibold text-white">{req.itemName}</div>
+                                  <div className="text-[10px] text-slate-400">
+                                    {req.quantity} {req.unit || 'UN'}
+                                    {req.itemCode ? ` · Cód: ${req.itemCode}` : ''}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="font-mono text-sky-300">
+                                    {req.workOrderNumber ? `#${req.workOrderNumber}` : 'Avulsa'}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">
+                                    {req.vehiclePlate || 'Sem veículo'}
+                                    {req.vehicleModel ? ` (${req.vehicleModel})` : ''}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-slate-300">
+                                  {req.originDepartment || 'Manutenção'}
+                                </td>
+                                <td className="py-3 px-4 text-slate-200">
+                                  {req.requesterName || '-'}
+                                </td>
+                                <td className="py-3 px-4">
+                                  <Badge className={`${statusDisplay.className} border text-[10px]`}>
+                                    {statusDisplay.label}
+                                  </Badge>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <div className="flex items-center justify-end gap-1">
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() => setViewingRequisition(req)}
+                                      className="h-7 w-7 p-0 text-slate-300 hover:text-white hover:bg-slate-800"
+                                      title="Visualizar detalhes da requisição"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </Button>
+
+                                    {isEditableOrDeletable && (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() => {
+                                          setEditingRequisition(req);
+                                          setRequisitionModalState({
+                                            open: true,
+                                            workOrderId: req.workOrderId,
+                                            vehicleId: req.vehicleId,
+                                          });
+                                        }}
+                                        className="h-7 w-7 p-0 text-sky-400 hover:text-sky-300 hover:bg-sky-950/40"
+                                        title="Editar requisição"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </Button>
+                                    )}
+
+                                    {isEditableOrDeletable && (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={deletingReqId === req.id}
+                                        onClick={async () => {
+                                          if (!window.confirm(`Deseja excluir a requisição #${req.requisitionNumber}? Se o item estiver reservado no estoque, a reserva será liberada.`)) {
+                                            return;
+                                          }
+                                          try {
+                                            setDeletingReqId(req.id);
+                                            await materialRequisitionService.deleteRequisition(req.id);
+                                            toast({
+                                              title: 'Requisição excluída',
+                                              description: `Requisição #${req.requisitionNumber} removida e eventual reserva liberada.`,
+                                            });
+                                            refetchRequisitions();
+                                            queryClient.invalidateQueries({ queryKey: ['material-requisitions'] });
+                                          } catch (err: any) {
+                                            toast({
+                                              title: 'Erro ao excluir requisição',
+                                              description: err?.response?.data?.message || err?.message || 'Não foi possível excluir a requisição.',
+                                              variant: 'destructive',
+                                            });
+                                          } finally {
+                                            setDeletingReqId(null);
+                                          }
+                                        }}
+                                        className="h-7 w-7 p-0 text-red-400 hover:text-red-300 hover:bg-red-950/40"
+                                        title="Excluir requisição"
+                                      >
+                                        {deletingReqId === req.id ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        )}
+                                      </Button>
+                                    )}
+
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={openingPdfId === req.id}
+                                      onClick={async () => {
+                                        try {
+                                          setOpeningPdfId(req.id);
+                                          await materialRequisitionService.openPdf(req.id, req.requisitionNumber);
+                                        } catch (err: any) {
+                                          toast({
+                                            title: 'Erro ao gerar PDF',
+                                            description: err?.response?.data?.message || err?.message || 'Falha ao abrir PDF da requisição.',
+                                            variant: 'destructive',
+                                          });
+                                        } finally {
+                                          setOpeningPdfId(null);
+                                        }
+                                      }}
+                                      className="h-7 text-xs border-slate-700 bg-slate-950 text-slate-200 hover:text-white hover:bg-slate-800 px-2"
+                                      title="Visualizar / Baixar PDF desta requisição"
+                                    >
+                                      {openingPdfId === req.id ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                                      ) : (
+                                        <Download className="w-3.5 h-3.5 mr-1 text-red-400" />
+                                      )}
+                                      PDF
+                                    </Button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    );
+                  })()}
+                </CardContent>
+              </Card>
+            </div>
           ) : activeTab === 'external' ? (
             renderOrdersList(externalOrders, "Nenhuma Ordem de Serviço direcionada para execução por terceiros ou prestadores externos.")
           ) : activeTab === 'done' ? (
@@ -1041,17 +1320,122 @@ export default function MechanicDashboard() {
           />
         )}
 
+        {/* Modal de Visualização de Detalhes da Requisição */}
+        <Dialog open={Boolean(viewingRequisition)} onOpenChange={(open) => { if (!open) setViewingRequisition(null); }}>
+          <DialogContent className="bg-slate-900 border border-slate-700 text-slate-100 max-w-xl">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-lg font-bold text-white">
+                <FileText className="h-5 w-5 text-amber-400" />
+                Requisição #{viewingRequisition?.requisitionNumber}
+              </DialogTitle>
+            </DialogHeader>
+            {viewingRequisition && (
+              <div className="space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-950/80 border border-slate-800">
+                  <div>
+                    <div className="text-slate-400">Status Atual</div>
+                    <Badge className={`${getRequisitionStatusDisplay(viewingRequisition.status, viewingRequisition.statusDescription).className} border mt-1`}>
+                      {getRequisitionStatusDisplay(viewingRequisition.status, viewingRequisition.statusDescription).label}
+                    </Badge>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-slate-400">Data da Solicitação</div>
+                    <div className="font-mono text-white mt-1">
+                      {viewingRequisition.createdAt ? new Date(viewingRequisition.createdAt).toLocaleString('pt-BR') : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-950/60 border border-slate-800">
+                  <div>
+                    <span className="text-slate-400 block">Item / Material</span>
+                    <strong className="text-white">{viewingRequisition.itemName}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Quantidade / Cód.</span>
+                    <strong className="text-emerald-400">
+                      {viewingRequisition.quantity} {viewingRequisition.unit || 'UN'}
+                    </strong>
+                    {viewingRequisition.itemCode ? ` · ${viewingRequisition.itemCode}` : ''}
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Ordem de Serviço</span>
+                    <strong className="font-mono text-sky-300">
+                      {viewingRequisition.workOrderNumber ? `#${viewingRequisition.workOrderNumber}` : 'Avulsa'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Veículo</span>
+                    <strong className="text-white">
+                      {viewingRequisition.vehiclePlate || 'Sem veículo'}
+                      {viewingRequisition.vehicleModel ? ` (${viewingRequisition.vehicleModel})` : ''}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Departamento</span>
+                    <strong className="text-white">{viewingRequisition.originDepartment || 'Manutenção'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Requerente</span>
+                    <strong className="text-white">{viewingRequisition.requesterName || '—'}</strong>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg bg-slate-950/60 border border-slate-800">
+                  <span className="text-slate-400 block mb-1">Justificativa / Motivo</span>
+                  <p className="text-slate-200 whitespace-pre-wrap">{viewingRequisition.justification || '—'}</p>
+                </div>
+              </div>
+            )}
+            <DialogFooter className="gap-2">
+              {viewingRequisition && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    materialRequisitionService
+                      .openPdf(viewingRequisition.id, viewingRequisition.requisitionNumber)
+                      .catch((err: any) =>
+                        toast({
+                          title: 'Erro ao gerar PDF',
+                          description: err?.response?.data?.message || err?.message || 'Falha ao abrir PDF da requisição.',
+                          variant: 'destructive',
+                        })
+                      );
+                  }}
+                  className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
+                >
+                  <FileText className="w-3.5 h-3.5 mr-1.5" />
+                  Visualizar / Gerar PDF
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={() => setViewingRequisition(null)}
+                className="border-slate-700 text-slate-300 hover:bg-slate-800 text-xs"
+              >
+                Fechar
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         {/* Modal de Requisição de Peças ao Almoxarifado com vínculo obrigatório de OS */}
         <StandaloneRequisitionModal
           open={requisitionModalState.open}
-          onOpenChange={(open) => setRequisitionModalState((prev) => ({ ...prev, open }))}
+          onOpenChange={(open) => {
+            setRequisitionModalState((prev) => ({ ...prev, open }));
+            if (!open) setEditingRequisition(null);
+          }}
           initialWorkOrderId={requisitionModalState.workOrderId}
           initialVehicleId={requisitionModalState.vehicleId}
+          initialRequisition={editingRequisition}
           requireWorkOrder={true}
           defaultDeductImmediately={false}
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['mechanic-work-orders'] });
+            queryClient.invalidateQueries({ queryKey: ['mechanic-material-requisitions'] });
             queryClient.invalidateQueries({ queryKey: ['material-requisitions'] });
+            refetchRequisitions();
             refetch();
           }}
         />

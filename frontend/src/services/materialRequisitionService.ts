@@ -18,14 +18,85 @@ export type RequisitionStatus =
 
 export interface ReservationConflictDetail {
   reservationId: string;
-  workOrderId: string;
-  workOrderNumber: string;
+  workOrderId?: string;
+  workOrderNumber?: string;
   vehicleId?: string;
   vehiclePlate?: string;
   vehicleModel?: string;
   quantityReserved: number;
   status: string;
+  reservedByName?: string;
+  requisitionNumber?: string;
 }
+
+export interface RequisitionStatusDisplay {
+  label: string;
+  className: string;
+}
+
+export const getRequisitionStatusDisplay = (
+  status?: string,
+  fallbackDescription?: string
+): RequisitionStatusDisplay => {
+  switch (status) {
+    case 'RESERVED_STOCK':
+      return {
+        label: 'Reservado',
+        className: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+      };
+    case 'WAITING_QUOTES':
+      return {
+        label: 'Aguardando Compra de Item',
+        className: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+      };
+    case 'QUOTES_RECEIVED':
+      return {
+        label: 'Aguardando Compra de Item (Cotações)',
+        className: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40',
+      };
+    case 'APPROVED_BY_MANAGER':
+      return {
+        label: 'Aguardando Compra de Item (Aprovado)',
+        className: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
+      };
+    case 'OC_GENERATED':
+    case 'WAITING_DELIVERY':
+      return {
+        label: 'Aguardando Entrega do Item pelo Fornecedor',
+        className: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+      };
+    case 'AVAILABLE_FOR_INSTALLATION':
+      return {
+        label: 'Disponível para Instalação',
+        className: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+      };
+    case 'INSTALLED_COMPLETED':
+      return {
+        label: 'Instalado / Baixado',
+        className: 'bg-zinc-500/20 text-zinc-300 border-zinc-500/40',
+      };
+    case 'PENDING_CHECK':
+      return {
+        label: 'Aguardando Almoxarifado',
+        className: 'bg-slate-500/20 text-slate-300 border-slate-500/40',
+      };
+    case 'REJECTED':
+      return {
+        label: 'Rejeitado',
+        className: 'bg-red-500/20 text-red-300 border-red-500/40',
+      };
+    case 'CANCELLED':
+      return {
+        label: 'Cancelado',
+        className: 'bg-gray-500/20 text-gray-400 border-gray-500/40',
+      };
+    default:
+      return {
+        label: fallbackDescription || status || 'Desconhecido',
+        className: 'bg-gray-500/20 text-gray-300 border-gray-500/40',
+      };
+  }
+};
 
 export interface StockItemAvailability {
   stockItemId: string;
@@ -104,6 +175,8 @@ export interface CreateRequisitionPayload {
   batteryId?: string;
   receivedByName?: string;
   deliveryNotes?: string;
+  requestPurchase?: boolean;
+  requesterNameOverride?: string;
 }
 
 export interface UpdateRequisitionPayload {
@@ -206,6 +279,28 @@ export const materialRequisitionService = {
   confirmDelivery: async (id: string, payload?: ConfirmDeliveryPayload): Promise<MaterialRequisition> => {
     const response = await api.post(`/api/material-requisitions/${id}/deliver`, payload || {});
     return response.data;
+  },
+
+  downloadPdfBlob: async (id: string): Promise<Blob> => {
+    const response = await api.get(`/api/material-requisitions/${id}/pdf`, {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
+
+  openPdf: async (id: string, reqNumber?: string): Promise<void> => {
+    const blob = await materialRequisitionService.downloadPdfBlob(id);
+    const url = window.URL.createObjectURL(blob);
+    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `requisicao-${reqNumber || id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
   },
 
   listByWorkOrder: async (workOrderId: string): Promise<MaterialRequisition[]> => {

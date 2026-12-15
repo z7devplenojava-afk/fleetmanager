@@ -528,6 +528,10 @@
         <td class="label">Mão de Obra:</td>
         <td class="valor" th:text="${laborType} ?: '—'">—</td>
       </tr>
+      <tr th:if="${maintenanceDepartment != null and !#strings.isEmpty(maintenanceDepartment)}">
+        <td class="label">Departamento:</td>
+        <td class="valor" colspan="3" th:text="${maintenanceDepartment}">—</td>
+      </tr>
       <tr>
         <td class="label">Data / Hora Parada:</td>
         <td class="valor"><span th:text="${stopDate} ?: '—'"></span> <span th:text="${stopTime} ?: ''"></span></td>

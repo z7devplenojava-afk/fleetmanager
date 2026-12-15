@@ -42,6 +42,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, SearchableOption } from '@/components/frota/SearchableSelect';
 import { FleetWorkOrderViewModal } from '@/components/frota/FleetWorkOrderViewModal';
 import { EvidenceImageEditorModal } from '@/components/frota/EvidenceImageEditorModal';
+import { mergeMaintenanceDepartments } from '@/constants/maintenanceDepartments';
 import SignaturePad from '@/components/SignaturePad';
 import { generateFleetWorkOrderPDFBlob } from '@/utils/fleetWorkOrderPDFGenerator';
 
@@ -388,6 +389,14 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
         const departments = React.useMemo(() =>
             (Array.isArray(departmentsRaw) ? departmentsRaw : []).filter(belongsToCurrentCompany),
             [departmentsRaw, belongsToCurrentCompany]);
+
+        const maintenanceDepartmentOptions = React.useMemo<SearchableOption[]>(() =>
+            mergeMaintenanceDepartments(departments).map(d => ({
+                value: d.value,
+                label: d.label,
+                keywords: d.keywords,
+            })),
+            [departments]);
 
         const { data: employeesRaw = [] } = useQuery({
             queryKey: ['employees', currentCompanyId || 'all'],
@@ -2336,9 +2345,11 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             if (!formData.releasedByName?.trim()) clearedFields.push('releasedByName');
             if (!formData.executionStartDate) clearedFields.push('executionStartDate');
             if (!formData.executionEndDate) clearedFields.push('executionEndDate');
+            if (!formData.maintenanceDepartment?.trim()) clearedFields.push('maintenanceDepartment');
 
             return {
                 ...formData,
+                maintenanceDepartment: formData.maintenanceDepartment?.trim() || undefined,
                 driverName: resolvedDriverName,
                 requestDate: formData.requestDate || formData.stopDate || today,
                 mechanicId: formData.mechanicId || undefined,
@@ -3037,6 +3048,22 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                             );
                                         })}
                                     </div>
+                                    <div className="pt-2 border-t border-gray-800/80">
+                                        <span className="text-[11px] text-gray-400 block mb-1.5 uppercase font-medium">
+                                            Departamento (Ex: Elétrica, Mecânica, Limpeza, Lanternagem)
+                                        </span>
+                                        <SearchableSelect
+                                            value={formData.maintenanceDepartment || ''}
+                                            fallbackLabel={formData.maintenanceDepartment || undefined}
+                                            onChange={(v, opt) => setFormData(p => ({ ...p, maintenanceDepartment: opt ? opt.label : (v || undefined) }))}
+                                            options={maintenanceDepartmentOptions}
+                                            placeholder="Selecione ou digite o departamento..."
+                                            searchPlaceholder="Buscar departamento (Elétrica, Mecânica, Limpeza, Lanternagem...)"
+                                            emptyText="Nenhum departamento encontrado."
+                                            allowCustomValue={true}
+                                            customValuePrefix="Usar departamento"
+                                        />
+                                    </div>
                                 </div>
 
                                 {/* Prioridade & Mecânico */}
@@ -3226,6 +3253,19 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                                 ))}
                                             </SelectContent>
                                         </Select>
+                                    </Field>
+                                    <Field label="Departamento (Elétrica, Mecânica, Limpeza, Lanternagem...)">
+                                        <SearchableSelect
+                                            value={formData.maintenanceDepartment || ''}
+                                            fallbackLabel={formData.maintenanceDepartment || undefined}
+                                            onChange={(v, opt) => setFormData(p => ({ ...p, maintenanceDepartment: opt ? opt.label : (v || undefined) }))}
+                                            options={maintenanceDepartmentOptions}
+                                            placeholder="Selecione ou informe o departamento..."
+                                            searchPlaceholder="Buscar (Elétrica, Mecânica, Limpeza, Lanternagem...)"
+                                            emptyText="Nenhum departamento encontrado."
+                                            allowCustomValue={true}
+                                            customValuePrefix="Usar departamento"
+                                        />
                                     </Field>
                                     <Field label="Mecânico / Auxiliar Mecânico (Opcional)">
                                         <SearchableSelect

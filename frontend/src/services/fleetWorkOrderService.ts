@@ -136,6 +136,7 @@ export interface FleetWorkOrder {
     anomaliesDescription?: string;
     otherDescription?: string;
     maintenancePerformed?: string;
+    maintenanceDepartment?: string;
 
     // Envolvidos PRD
     clientId?: string;

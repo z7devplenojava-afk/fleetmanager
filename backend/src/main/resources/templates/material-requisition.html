@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8" />
+<title th:text="'Requisição ' + ${requisitionNumber}">Requisição de Peças</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 12mm 12mm 14mm 12mm;
+    @bottom-center {
+      content: "Emitido em " attr(data-generated) "  |  Página " counter(page) " de " counter(pages);
+      font-family: Helvetica, Arial, sans-serif;
+      font-size: 7pt;
+      color: #6b7280;
+    }
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    font-family: Helvetica, Arial, sans-serif;
+    font-size: 9pt;
+    color: #111827;
+    line-height: 1.38;
+  }
+  .header {
+    width: 100%;
+    border-bottom: 2px solid #d32f2f;
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+  }
+  .header-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .header-left {
+    width: 56%;
+    vertical-align: middle;
+    text-align: left;
+  }
+  .header-right {
+    width: 44%;
+    vertical-align: middle;
+    text-align: right;
+  }
+  .brand-logo {
+    width: 130px;
+    height: 32px;
+    margin-bottom: 3px;
+  }
+  .monogram {
+    width: 44px;
+    height: 32px;
+    background-color: #991b1b;
+    color: #ffffff;
+    font-weight: bold;
+    font-size: 13pt;
+    text-align: center;
+    line-height: 32px;
+    border-radius: 4px;
+    margin-bottom: 3px;
+  }
+  .company-name {
+    font-size: 10.5pt;
+    font-weight: bold;
+    text-transform: uppercase;
+    color: #111827;
+  }
+  .company-sub {
+    font-size: 7.5pt;
+    color: #4b5563;
+    margin-top: 1px;
+  }
+  .doc-title {
+    font-size: 10.5pt;
+    font-weight: bold;
+    color: #d32f2f;
+    text-transform: uppercase;
+  }
+  .req-number {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 3px 10px;
+    border: 1.5px solid #1e40af;
+    background-color: #eff6ff;
+    color: #1e3a8a;
+    font-size: 10pt;
+    font-weight: bold;
+    border-radius: 4px;
+  }
+  .doc-date {
+    font-size: 7.5pt;
+    color: #4b5563;
+    margin-top: 4px;
+  }
+  .status-banner {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 4px;
+    margin-bottom: 12px;
+    font-size: 8.5pt;
+    font-weight: bold;
+  }
+  .status-reserved {
+    background-color: #ecfdf5;
+    border: 1px solid #10b981;
+    color: #065f46;
+  }
+  .status-purchase {
+    background-color: #fffbeb;
+    border: 1px solid #f59e0b;
+    color: #92400e;
+  }
+  .status-supplier {
+    background-color: #eff6ff;
+    border: 1px solid #3b82f6;
+    color: #1e40af;
+  }
+  .status-delivered {
+    background-color: #f3f4f6;
+    border: 1px solid #6b7280;
+    color: #1f2937;
+  }
+  .section-title {
+    background-color: #f3f4f6;
+    border-left: 3.5px solid #991b1b;
+    padding: 5px 8px;
+    font-size: 8.5pt;
+    font-weight: bold;
+    color: #991b1b;
+    text-transform: uppercase;
+    margin-top: 10px;
+    margin-bottom: 6px;
+  }
+  .info-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 8px;
+  }
+  .info-table td {
+    border: 1px solid #d1d5db;
+    padding: 5px 8px;
+    font-size: 8.5pt;
+  }
+  .info-table td.label {
+    background-color: #f9fafb;
+    color: #4b5563;
+    font-weight: bold;
+    width: 18%;
+    font-size: 7.5pt;
+    text-transform: uppercase;
+  }
+  .info-table td.valor {
+    color: #111827;
+    width: 32%;
+  }
+  .items-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 4px;
+    margin-bottom: 10px;
+  }
+  .items-table th {
+    background-color: #1f2937;
+    color: #ffffff;
+    font-size: 8pt;
+    text-transform: uppercase;
+    padding: 6px 8px;
+    text-align: left;
+    border: 1px solid #1f2937;
+  }
+  .items-table td {
+    padding: 7px 8px;
+    border: 1px solid #d1d5db;
+    font-size: 8.5pt;
+  }
+  .justif-box {
+    border: 1px solid #d1d5db;
+    background-color: #fafafa;
+    padding: 8px 10px;
+    border-radius: 3px;
+    min-height: 46px;
+    font-size: 8.5pt;
+    color: #1f2937;
+    white-space: pre-wrap;
+  }
+  .sig-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 34px;
+  }
+  .sig-table td {
+    width: 33.3%;
+    text-align: center;
+    padding: 0 12px;
+    vertical-align: bottom;
+  }
+  .sig-line {
+    border-top: 1px solid #374151;
+    padding-top: 4px;
+    font-size: 7.5pt;
+    color: #374151;
+    font-weight: bold;
+  }
+  .sig-sub {
+    font-size: 7pt;
+    color: #6b7280;
+    margin-top: 2px;
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <table class="header-table">
+      <tr>
+        <td class="header-left">
+          <div th:if="${companyLogoBase64 != null}">
+            <img class="brand-logo" th:src="${companyLogoBase64}" alt="Logo da Empresa" width="130" height="32"
+                 style="width: 130px; height: 32px; margin-bottom: 3px;" />
+          </div>
+          <div th:if="${companyLogoBase64 == null}" class="monogram" th:text="${companyInitials}">FM</div>
+          <div class="company-name" th:text="${companyName}">EMPRESA</div>
+          <div class="company-sub" th:if="${!#strings.isEmpty(companyCnpj) or !#strings.isEmpty(companyAddress)}">
+            <span th:if="${!#strings.isEmpty(companyCnpj)}" th:text="'CNPJ: ' + ${companyCnpj}"></span>
+            <span th:if="${!#strings.isEmpty(companyCnpj) and !#strings.isEmpty(companyAddress)}"> &bull; </span>
+            <span th:if="${!#strings.isEmpty(companyAddress)}" th:text="${companyAddress}"></span>
+          </div>
+          <div class="company-sub" th:if="${!#strings.isEmpty(companyPhone) or !#strings.isEmpty(companyEmail)}"
+               th:text="${(!#strings.isEmpty(companyPhone) ? companyPhone : '') + (!#strings.isEmpty(companyPhone) and !#strings.isEmpty(companyEmail) ? ' • ' : '') + (!#strings.isEmpty(companyEmail) ? companyEmail : '')}"></div>
+        </td>
+        <td class="header-right">
+          <div class="doc-title">Requisição de Peças / Almoxarifado</div>
+          <div class="req-number" th:text="'Nº ' + ${requisitionNumber}">Nº REQ-000001</div>
+          <div class="doc-date" th:text="'Emissão: ' + ${createdAt}">Emissão: —</div>
+        </td>
+      </tr>
+    </table>
+  </div>
+
+  <div th:class="${isStockReserved} ? 'status-banner status-reserved' : (${isWaitingPurchase} ? 'status-banner status-purchase' : (${isWaitingSupplierDelivery} ? 'status-banner status-supplier' : 'status-banner status-delivered'))">
+    STATUS ATUAL: <span th:text="${statusDescription}">Reservado</span>
+  </div>
+
+  <div class="section-title">Identificação da Requisição e Vínculo Operacional</div>
+  <table class="info-table">
+    <tr>
+      <td class="label">Nº Requisição:</td>
+      <td class="valor" style="font-weight:bold;" th:text="${requisitionNumber}">REQ-000000</td>
+      <td class="label">Ordem de Serviço:</td>
+      <td class="valor" style="font-weight:bold;" th:text="${workOrderNumber}">OS-2026-000001</td>
+    </tr>
+    <tr>
+      <td class="label">Veículo / Frota:</td>
+      <td class="valor" th:text="${vehiclePlate} + (${!#strings.isEmpty(vehicleModel)} ? ' — ' + ${vehicleModel} : '')">—</td>
+      <td class="label">Departamento:</td>
+      <td class="valor" th:text="${originDepartment}">Manutenção</td>
+    </tr>
+    <tr>
+      <td class="label">Requerente:</td>
+      <td class="valor" th:text="${requesterName}">Mecânico</td>
+      <td class="label">Urgência / SLA:</td>
+      <td class="valor" th:text="${urgency}">Normal</td>
+    </tr>
+    <tr th:if="${ocNumber != null or supplierName != null}">
+      <td class="label">Ordem de Compra:</td>
+      <td class="valor" th:text="${ocNumber} ?: '—'">—</td>
+      <td class="label">Fornecedor:</td>
+      <td class="valor" th:text="${supplierName} ?: '—'">—</td>
+    </tr>
+    <tr th:if="${deliveredAt != null or receivedByName != null}">
+      <td class="label">Baixa / Entrega:</td>
+      <td class="valor" th:text="${deliveredAt != null ? deliveredAt : '—'} + (${deliveredByName != null ? ' por ' + deliveredByName : ''})">—</td>
+      <td class="label">Recebido por:</td>
+      <td class="valor" th:text="${receivedByName} ?: '—'">—</td>
+    </tr>
+  </table>
+
+  <div class="section-title">Material / Peça Requisitada</div>
+  <table class="items-table">
+    <thead>
+      <tr>
+        <th style="width:16%;">Código</th>
+        <th style="width:46%;">Descrição do Item / Peça</th>
+        <th style="width:12%; text-align:center;">Unid.</th>
+        <th style="width:12%; text-align:right;">Qtd.</th>
+        <th style="width:14%; text-align:center;">Localização</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td th:text="${itemCode}">COD-001</td>
+        <td th:text="${itemName}">Peça solicitada</td>
+        <td style="text-align:center;" th:text="${unit}">UN</td>
+        <td style="text-align:right; font-weight:bold;" th:text="${quantity}">1</td>
+        <td style="text-align:center;" th:text="${stockLocation} ?: 'Almoxarifado'">Almoxarifado</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="section-title">Justificativa / Motivo da Aplicação</div>
+  <div class="justif-box" th:text="${justification}">Justificativa da requisição</div>
+
+  <div th:if="${deliveryNotes != null and !#strings.isEmpty(deliveryNotes)}">
+    <div class="section-title">Observações do Almoxarifado / Entrega</div>
+    <div class="justif-box" th:text="${deliveryNotes}">Observações</div>
+  </div>
+
+  <table class="sig-table">
+    <tr>
+      <td>
+        <div class="sig-line" th:text="${requesterName}">Requerente</div>
+        <div class="sig-sub">Requerente / Solicitante</div>
+      </td>
+      <td>
+        <div class="sig-line" th:text="${deliveredByName} ?: 'Almoxarifado / Estoque'">Almoxarifado</div>
+        <div class="sig-sub">Responsável pela Liberação / Baixa</div>
+      </td>
+      <td>
+        <div class="sig-line" th:text="${receivedByName} ?: 'Recebedor na Oficina'">Recebedor</div>
+        <div class="sig-sub">Recebimento / Conferência</div>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

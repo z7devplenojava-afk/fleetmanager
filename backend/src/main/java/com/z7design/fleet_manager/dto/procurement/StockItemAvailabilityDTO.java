@@ -40,5 +40,7 @@ public class StockItemAvailabilityDTO {
         private String vehicleModel;
         private BigDecimal quantityReserved;
         private String status;
+        private String reservedByName;
+        private String requisitionNumber;
     }
 }

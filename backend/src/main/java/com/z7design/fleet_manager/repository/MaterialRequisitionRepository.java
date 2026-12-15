@@ -22,6 +22,10 @@ public interface MaterialRequisitionRepository extends JpaRepository<MaterialReq
     @Query("SELECT r FROM MaterialRequisition r WHERE r.vehicleId = :vehicleId ORDER BY r.createdAt DESC")
     List<MaterialRequisition> findByVehicleIdOrderByCreatedAtDesc(@Param("vehicleId") UUID vehicleId);
 
+    @Query("SELECT r FROM MaterialRequisition r WHERE r.stockItemId = :stockItemId " +
+           "AND r.status IN ('RESERVED_STOCK', 'AVAILABLE_FOR_INSTALLATION') ORDER BY r.createdAt ASC")
+    List<MaterialRequisition> findActiveReservedByStockItemId(@Param("stockItemId") UUID stockItemId);
+
     @Query("SELECT DISTINCT r FROM MaterialRequisition r LEFT JOIN r.workOrder wo " +
            "WHERE r.companyId = :companyId AND (r.vehicleId = :vehicleId OR wo.vehicle.id = :vehicleId) " +
            "ORDER BY r.createdAt DESC")

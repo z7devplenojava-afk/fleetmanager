@@ -18,13 +18,25 @@ public interface StockReservationRepository extends JpaRepository<StockReservati
 
     List<StockReservation> findByWorkOrderId(UUID workOrderId);
 
+    List<StockReservation> findByRequisitionId(UUID requisitionId);
+
     List<StockReservation> findByStockItemIdAndStatus(UUID stockItemId, StockReservation.ReservationStatus status);
 
     @Query("SELECT COALESCE(SUM(sr.quantityReserved), 0) FROM StockReservation sr WHERE sr.stockItemId = :stockItemId AND sr.status IN ('ACTIVE_RESERVED', 'READY_FOR_INSTALLATION')")
     BigDecimal sumReservedQuantityForStockItem(@Param("stockItemId") UUID stockItemId);
 
-    @Query("SELECT sr FROM StockReservation sr WHERE sr.stockItemId = :stockItemId AND sr.status IN ('ACTIVE_RESERVED', 'READY_FOR_INSTALLATION') AND (:excludeWorkOrderId IS NULL OR sr.workOrderId != :excludeWorkOrderId)")
-    List<StockReservation> findConflictingReservations(@Param("stockItemId") UUID stockItemId, @Param("excludeWorkOrderId") UUID excludeWorkOrderId);
+    @Query("SELECT sr FROM StockReservation sr WHERE sr.stockItemId = :stockItemId AND sr.status IN ('ACTIVE_RESERVED', 'READY_FOR_INSTALLATION')")
+    List<StockReservation> findActiveByStockItemId(@Param("stockItemId") UUID stockItemId);
+
+    default List<StockReservation> findConflictingReservations(UUID stockItemId, UUID excludeWorkOrderId) {
+        List<StockReservation> active = findActiveByStockItemId(stockItemId);
+        if (excludeWorkOrderId == null) {
+            return active;
+        }
+        return active.stream()
+                .filter(sr -> !excludeWorkOrderId.equals(sr.getWorkOrderId()))
+                .toList();
+    }
 
     Optional<StockReservation> findByWorkOrderIdAndStockItemIdAndStatus(UUID workOrderId, UUID stockItemId, StockReservation.ReservationStatus status);
 }

@@ -53,4 +53,10 @@ public class CreateRequisitionRequestDTO {
 
     /** Observações adicionais da retirada/entrega */
     private String deliveryNotes;
+
+    /** Solicita compra para cotações quando o item não tem saldo livre no almoxarifado */
+    private Boolean requestPurchase;
+
+    /** Override do requerente para perfis autorizados (Admin/Gestor/Almoxarifado) */
+    private String requesterNameOverride;
 }

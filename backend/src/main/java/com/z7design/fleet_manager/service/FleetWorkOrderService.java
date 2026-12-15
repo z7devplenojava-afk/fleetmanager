@@ -593,6 +593,7 @@ public class FleetWorkOrderService {
                 .anomaliesDescription(dto.getAnomaliesDescription())
                 .otherDescription(dto.getOtherDescription())
                 .maintenancePerformed(dto.getMaintenancePerformed())
+                .maintenanceDepartment(dto.getMaintenanceDepartment())
                 .workPost(workPost)
                 .garage(garage)
                 .clientId(resolvedClientId)
@@ -742,6 +743,11 @@ public class FleetWorkOrderService {
         if (dto.getAnomaliesDescription() != null) entity.setAnomaliesDescription(dto.getAnomaliesDescription());
         if (dto.getOtherDescription() != null) entity.setOtherDescription(dto.getOtherDescription());
         if (dto.getMaintenancePerformed() != null) entity.setMaintenancePerformed(dto.getMaintenancePerformed());
+        if (cleared.contains("maintenanceDepartment")) {
+            entity.setMaintenanceDepartment(null);
+        } else if (dto.getMaintenanceDepartment() != null) {
+            entity.setMaintenanceDepartment(dto.getMaintenanceDepartment().trim().isEmpty() ? null : dto.getMaintenanceDepartment().trim());
+        }
 
         // Garagem: limpa se solicitado ou atualiza quando informada explicitamente
         if (cleared.contains("garage")) {

@@ -22,6 +22,7 @@ import {
   ArrowRight,
   ShieldAlert,
   Loader2,
+  Pencil,
   Trash2,
   Building2,
   Sparkles,
@@ -43,8 +44,10 @@ import {
   RequisitionStatus, 
   RequisitionUrgency,
   CreateRequisitionPayload,
-  ConfirmDeliveryPayload
+  ConfirmDeliveryPayload,
+  getRequisitionStatusDisplay,
 } from '@/services/materialRequisitionService';
+import { canDeductStockFromUser } from '@/constants/maintenanceDepartments';
 import { stockService } from '@/services/stockService';
 import { StockItem } from '@/types/stock';
 import fleetWorkOrderService, { FleetWorkOrder } from '@/services/fleetWorkOrderService';
@@ -63,6 +66,8 @@ interface StockRequisitionsTabProps {
 export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRefreshStock, mode = 'all' }) => {
   const { toast } = useToast();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canDeductStock = useMemo(() => canDeductStockFromUser(user), [user]);
 
   // Estados de dados
   const [requisitions, setRequisitions] = useState<MaterialRequisition[]>([]);
@@ -87,11 +92,11 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
   const [showNewModal, setShowNewModal] = useState(false);
   const [showStandaloneModal, setShowStandaloneModal] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [editingReq, setEditingReq] = useState<MaterialRequisition | null>(null);
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [selectedReq, setSelectedReq] = useState<MaterialRequisition | null>(null);
 
-  const { user } = useAuth();
   const [employees, setEmployees] = useState<any[]>([]);
 
   // Estados do formulário de Entrega/Baixa
@@ -186,10 +191,12 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
     }
   };
 
-  // Abertura do modal de entrega
+  // Abertura do modal de entrega (usando hora local no datetime-local)
   const handleOpenDelivery = (req: MaterialRequisition) => {
+    const now = new Date();
+    const localIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     setSelectedReq(req);
-    setDeliveryDate(new Date().toISOString().slice(0, 16));
+    setDeliveryDate(localIso);
     setReceivedByName(req.requesterName || '');
     setAuthorizedByName(req.managerApprovalName || '');
     setAuthorizedById(req.managerApprovalId);
@@ -452,32 +459,8 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
 
   // Helpers de Badge
   const getStatusBadge = (status: RequisitionStatus) => {
-    switch (status) {
-      case 'PENDING_CHECK':
-        return <Badge className="bg-blue-600/30 text-blue-400 border border-blue-500/40">Verificação Inicial</Badge>;
-      case 'RESERVED_STOCK':
-        return <Badge className="bg-emerald-600/30 text-emerald-400 border border-emerald-500/40">📦 Reservado em Estoque</Badge>;
-      case 'WAITING_QUOTES':
-        return <Badge className="bg-amber-600/30 text-amber-400 border border-amber-500/40">🛒 Aguardando 3 Cotações</Badge>;
-      case 'QUOTES_RECEIVED':
-        return <Badge className="bg-purple-600/30 text-purple-400 border border-purple-500/40">📊 Cotações Cadastradas</Badge>;
-      case 'APPROVED_BY_MANAGER':
-        return <Badge className="bg-cyan-600/30 text-cyan-400 border border-cyan-500/40">👍 Aprovado Gestor</Badge>;
-      case 'OC_GENERATED':
-        return <Badge className="bg-indigo-600/30 text-indigo-400 border border-indigo-500/40">📑 Ordem de Compra</Badge>;
-      case 'WAITING_DELIVERY':
-        return <Badge className="bg-orange-600/30 text-orange-400 border border-orange-500/40">🚚 Aguardando Fornecedor</Badge>;
-      case 'AVAILABLE_FOR_INSTALLATION':
-        return <Badge className="bg-green-600/30 text-green-300 border border-green-500/40">✨ Pronto p/ Entrega/OS</Badge>;
-      case 'INSTALLED_COMPLETED':
-        return <Badge className="bg-gray-600/30 text-gray-300 border border-gray-500/40">✅ Entregue & Baixado</Badge>;
-      case 'REJECTED':
-        return <Badge className="bg-red-600/30 text-red-400 border border-red-500/40">❌ Rejeitado</Badge>;
-      case 'CANCELLED':
-        return <Badge className="bg-zinc-700 text-zinc-400">Cancelado</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
+    const info = getRequisitionStatusDisplay(status);
+    return <Badge className={`${info.className} border`}>{info.label}</Badge>;
   };
 
   return (
@@ -933,8 +916,30 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
                       {/* Ações */}
                       <td className="px-4 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Botão de Dar Baixa / Entregar Item */}
-                          {!isDelivered && (
+                          {/* Botão PDF da Requisição */}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              materialRequisitionService
+                                .openPdf(req.id, req.requisitionNumber)
+                                .catch((err: any) =>
+                                  toast({
+                                    title: 'Erro ao gerar PDF',
+                                    description: err?.response?.data?.message || err?.message || 'Falha ao abrir PDF da requisição.',
+                                    variant: 'destructive',
+                                  })
+                                );
+                            }}
+                            className="border-red-700/70 text-red-300 hover:bg-red-950/40 text-xs h-7 px-2 gap-1"
+                            title="Visualizar / Baixar PDF desta requisição"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            PDF
+                          </Button>
+
+                          {/* Botão de Dar Baixa / Entregar Item (Somente Admin / Gestor / Almoxarifado) */}
+                          {!isDelivered && canDeductStock && (
                             <Button
                               size="sm"
                               onClick={() => handleOpenDelivery(req)}
@@ -972,6 +977,54 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
+
+                          {/* Botão Editar Requisição */}
+                          {['PENDING_CHECK', 'RESERVED_STOCK', 'WAITING_QUOTES'].includes(req.status) && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setEditingReq(req);
+                                setShowStandaloneModal(true);
+                              }}
+                              className="text-sky-400 hover:text-sky-300 hover:bg-sky-950/40 h-7 w-7 p-0"
+                              title="Editar Requisição"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+
+                          {/* Botão Excluir Requisição */}
+                          {['PENDING_CHECK', 'RESERVED_STOCK', 'WAITING_QUOTES'].includes(req.status) && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={async () => {
+                                if (!window.confirm(`Deseja excluir a requisição #${req.requisitionNumber}? Se houver reserva em estoque, ela será liberada.`)) {
+                                  return;
+                                }
+                                try {
+                                  await materialRequisitionService.deleteRequisition(req.id);
+                                  toast({
+                                    title: 'Requisição excluída',
+                                    description: `Requisição #${req.requisitionNumber} removida com sucesso.`,
+                                  });
+                                  loadData();
+                                  if (onRefreshStock) onRefreshStock();
+                                } catch (err: any) {
+                                  toast({
+                                    title: 'Erro ao excluir',
+                                    description: err?.response?.data?.message || err?.message || 'Não foi possível excluir a requisição.',
+                                    variant: 'destructive',
+                                  });
+                                }
+                              }}
+                              className="text-red-400 hover:text-red-300 hover:bg-red-950/40 h-7 w-7 p-0"
+                              title="Excluir Requisição"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -987,7 +1040,7 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
       {/* MODAL: REGISTRAR ENTREGA E BAIXA AUTOMÁTICA NO ESTOQUE */}
       {/* ========================================================================= */}
       <Dialog open={showDeliveryModal} onOpenChange={setShowDeliveryModal}>
-        <DialogContent className="bg-seguranca-graphite border border-gray-600 text-seguranca-lightgray max-w-lg shadow-2xl">
+        <DialogContent className="bg-seguranca-graphite border border-gray-600 text-seguranca-lightgray sm:max-w-2xl max-h-[92vh] overflow-y-auto shadow-2xl">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold flex items-center gap-2 text-seguranca-lightgray">
               <Truck className="h-5 w-5 text-emerald-400" />
@@ -999,82 +1052,86 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
           </DialogHeader>
 
           {selectedReq && (
-            <div className="space-y-4 my-2">
-              {/* Resumo da Requisição e OS */}
-              <div className="bg-seguranca-black/60 p-3.5 rounded-lg border border-gray-700 space-y-2">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-400">Nº da Requisição:</span>
-                  <span className="font-mono font-bold text-seguranca-yellow">{selectedReq.requisitionNumber}</span>
+            <div className="space-y-4 my-1">
+              {/* Resumo da Requisição e OS em Grade Equilibrada */}
+              <div className="bg-seguranca-black/60 p-3.5 rounded-lg border border-gray-700 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400">Nº Requisição:</span>
+                  <span className="font-mono font-bold text-seguranca-yellow">#{selectedReq.requisitionNumber}</span>
                 </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-400">Ordem de Serviço (OS):</span>
-                  <Badge variant="outline" className="border-amber-500/50 text-amber-300 font-mono text-xs">
-                    {selectedReq.workOrderNumber || `OS-${selectedReq.workOrderId?.slice(0, 8)}`}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400">Ordem de Serviço:</span>
+                  <Badge variant="outline" className="border-amber-500/50 text-amber-300 font-mono text-[11px]">
+                    {selectedReq.workOrderNumber || (selectedReq.workOrderId ? `OS-${selectedReq.workOrderId.slice(0, 8)}` : 'Avulsa')}
                   </Badge>
                 </div>
-                {selectedReq.vehiclePlate && (
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-gray-400">Veículo Vinculado:</span>
-                    <span className="font-semibold text-seguranca-lightgray">
-                      {selectedReq.vehiclePlate} {selectedReq.vehicleModel ? `(${selectedReq.vehicleModel})` : ''}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-400">Solicitante (OS):</span>
-                  <span className="font-semibold text-sky-300">
-                    {selectedReq.requesterName || 'Mecânico / Solicitante da OS'}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400 shrink-0">Veículo:</span>
+                  <span className="font-semibold text-seguranca-lightgray truncate text-right">
+                    {selectedReq.vehiclePlate ? `${selectedReq.vehiclePlate}${selectedReq.vehicleModel ? ` (${selectedReq.vehicleModel})` : ''}` : 'Sem veículo'}
                   </span>
                 </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-400">Responsável pela Entrega:</span>
-                  <span className="font-semibold text-emerald-400">
-                    {user?.name || 'Almoxarife / Usuário Atual'}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400 shrink-0">Departamento:</span>
+                  <span className="font-medium text-gray-200 truncate text-right">
+                    {selectedReq.originDepartment || 'Manutenção'}
                   </span>
                 </div>
-                <div className="flex justify-between items-center text-xs pt-1 border-t border-gray-700">
-                  <span className="text-gray-400">Item Solicitado:</span>
-                  <span className="font-bold text-emerald-400">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400 shrink-0">Requerente:</span>
+                  <span className="font-semibold text-sky-300 truncate text-right">
+                    {selectedReq.requesterName || 'Mecânico / Solicitante'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-400 shrink-0">Responsável Baixa:</span>
+                  <span className="font-semibold text-emerald-400 truncate text-right">
+                    {user?.name || 'Almoxarife'}
+                  </span>
+                </div>
+                <div className="sm:col-span-2 flex items-center justify-between gap-2 pt-2 mt-1 border-t border-gray-700/80">
+                  <span className="text-gray-400 shrink-0">Item Solicitado:</span>
+                  <span className="font-bold text-emerald-400 text-right">
                     {selectedReq.itemName} · {selectedReq.quantity} {selectedReq.unit || 'UN'}
                   </span>
                 </div>
               </div>
 
               {/* Alerta de Baixa Automática */}
-              <div className="p-3 bg-emerald-950/40 border border-emerald-600/50 rounded-lg flex items-start gap-2.5 text-xs text-emerald-300">
-                <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="p-3 bg-emerald-950/40 border border-emerald-600/50 rounded-lg flex items-center gap-2.5 text-xs text-emerald-300">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
                 <div>
-                  <strong>Baixa Automática no Saldo:</strong> Ao confirmar, o saldo do item no almoxarifado será debitado em <strong>{selectedReq.quantity} {selectedReq.unit || 'UN'}</strong> com registro de saída para a OS.
+                  <strong>Baixa Automática no Saldo:</strong> Ao confirmar, o saldo do item no almoxarifado será debitado em <strong>{selectedReq.quantity} {selectedReq.unit || 'UN'}</strong> com registro de saída.
                 </div>
               </div>
 
-              {/* Formulário de Entrega */}
-              <div className="space-y-3">
+              {/* Formulário de Entrega em 2 Colunas */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <Label className="text-xs text-gray-300 mb-1 block">Data e Hora da Entrega *</Label>
+                  <Label className="text-xs text-gray-300 mb-1.5 block">Data e Hora da Entrega *</Label>
                   <Input
                     type="datetime-local"
                     value={deliveryDate}
                     onChange={(e) => setDeliveryDate(e.target.value)}
-                    className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-sm"
+                    className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9 w-full [color-scheme:dark]"
                     required
                   />
                 </div>
 
                 <div>
-                  <Label className="text-xs text-gray-300 mb-1 block">Recebido Por / Solicitante (Vem da OS) *</Label>
+                  <Label className="text-xs text-gray-300 mb-1.5 block">Recebido Por / Solicitante *</Label>
                   <Input
-                    placeholder="Nome do mecânico ou colaborador que retirou a peça"
+                    placeholder="Nome de quem retirou a peça"
                     value={receivedByName}
                     onChange={(e) => setReceivedByName(e.target.value)}
-                    className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-sm"
+                    className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9"
                     required
                   />
                 </div>
 
                 {/* Campo Inteligente: Autorizado Por (Pesquisa a partir de 3 caracteres) */}
-                <div className="relative">
-                  <Label className="text-xs text-gray-300 mb-1 flex items-center justify-between">
+                <div className="sm:col-span-2 relative">
+                  <Label className="text-xs text-gray-300 mb-1.5 flex items-center justify-between">
                     <span>Autorizado Por (Pesquisa Inteligente) *</span>
                     {authorizerSearch.length > 0 && authorizerSearch.length < 3 && (
                       <span className="text-[10px] text-amber-400 italic">Digite ao menos 3 caracteres...</span>
@@ -1092,7 +1149,7 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
                       onFocus={() => {
                         if (authorizerSearch.length >= 3) setShowAuthorizerDropdown(true);
                       }}
-                      className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-sm pr-8"
+                      className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9 pr-8"
                       required
                     />
                     {authorizerSearch && (
@@ -1149,8 +1206,8 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
                   )}
                 </div>
 
-                <div>
-                  <Label className="text-xs text-gray-300 mb-1 block">Observações da Entrega (Opcional)</Label>
+                <div className="sm:col-span-2">
+                  <Label className="text-xs text-gray-300 mb-1.5 block">Observações da Entrega (Opcional)</Label>
                   <Textarea
                     placeholder="Ex: Peça entregue na oficina box 2 para troca imediata"
                     value={deliveryNotes}
@@ -1510,22 +1567,44 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
                   <div className="text-amber-300">
                     <strong>Pendente de Entrega:</strong> Este item ainda não foi retirado/entregue para aplicação na OS.
                   </div>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setShowDetailsModal(false);
-                      handleOpenDelivery(selectedReq);
-                    }}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-7"
-                  >
-                    Dar Baixa Agora
-                  </Button>
+                  {canDeductStock && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setShowDetailsModal(false);
+                        handleOpenDelivery(selectedReq);
+                      }}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-7"
+                    >
+                      Dar Baixa Agora
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="gap-2">
+            {selectedReq && (
+              <Button
+                type="button"
+                onClick={() => {
+                  materialRequisitionService
+                    .openPdf(selectedReq.id, selectedReq.requisitionNumber)
+                    .catch((err: any) =>
+                      toast({
+                        title: 'Erro ao gerar PDF',
+                        description: err?.response?.data?.message || err?.message || 'Falha ao abrir PDF da requisição.',
+                        variant: 'destructive',
+                      })
+                    );
+                }}
+                className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
+              >
+                <FileText className="h-3.5 w-3.5 mr-1.5" />
+                Visualizar / Gerar PDF
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => setShowDetailsModal(false)}
@@ -1537,10 +1616,14 @@ export const StockRequisitionsTab: React.FC<StockRequisitionsTabProps> = ({ onRe
         </DialogContent>
       </Dialog>
 
-      {/* MODAL: NOVA REQUISIÇÃO AVULSA (BATERIA OU QUALQUER ITEM COM BAIXA DE ESTOQUE) */}
+      {/* MODAL: NOVA / EDITAR REQUISIÇÃO */}
       <StandaloneRequisitionModal
         open={showStandaloneModal}
-        onOpenChange={setShowStandaloneModal}
+        onOpenChange={(open) => {
+          setShowStandaloneModal(open);
+          if (!open) setEditingReq(null);
+        }}
+        initialRequisition={editingReq}
         onSuccess={() => {
           loadData();
           if (onRefreshStock) onRefreshStock();

@@ -6,6 +6,7 @@ import com.z7design.fleet_manager.dto.procurement.MaterialRequisitionDTO;
 import com.z7design.fleet_manager.dto.procurement.StockItemAvailabilityDTO;
 import com.z7design.fleet_manager.model.MaterialRequisition;
 import com.z7design.fleet_manager.model.StockReservation;
+import com.z7design.fleet_manager.service.MaterialRequisitionPdfService;
 import com.z7design.fleet_manager.service.MaterialRequisitionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,6 +30,7 @@ import java.util.UUID;
 public class MaterialRequisitionController {
 
     private final MaterialRequisitionService requisitionService;
+    private final MaterialRequisitionPdfService pdfService;
 
     @GetMapping("/check-availability")
     @Operation(summary = "Verifica disponibilidade de item no estoque e conflitos de reserva por outros veículos")
@@ -169,6 +171,16 @@ public class MaterialRequisitionController {
         String notes = body.get("notes") != null ? body.get("notes").toString() : null;
 
         return ResponseEntity.ok(requisitionService.reserveStockForWorkOrder(workOrderId, stockItemId, quantity, notes));
+    }
+
+    @GetMapping("/{id}/pdf")
+    @Operation(summary = "Gera o PDF oficial da requisição de peças ao almoxarifado")
+    public ResponseEntity<byte[]> generateRequisitionPdf(@PathVariable("id") UUID id) {
+        byte[] pdfBytes = pdfService.generatePdf(id);
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, org.springframework.http.MediaType.APPLICATION_PDF_VALUE)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"requisicao-" + id + ".pdf\"")
+                .body(pdfBytes);
     }
 
     @PostMapping("/{id}/deliver")

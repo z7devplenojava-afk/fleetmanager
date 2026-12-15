@@ -26,8 +26,15 @@ import api from '@/lib/axios';
 import {
   materialRequisitionService,
   CreateRequisitionPayload,
+  MaterialRequisition,
   RequisitionUrgency,
+  StockItemAvailability,
+  getRequisitionStatusDisplay,
 } from '@/services/materialRequisitionService';
+import {
+  canDeductStockFromUser,
+  mergeMaintenanceDepartments,
+} from '@/constants/maintenanceDepartments';
 import { stockService } from '@/services/stockService';
 import fleetService from '@/services/fleetService';
 import fleetWorkOrderService, { FleetWorkOrder } from '@/services/fleetWorkOrderService';
@@ -40,9 +47,13 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardList,
+  FileText,
   Loader2,
+  Lock,
   Package,
+  Plus,
   Search,
+  ShoppingCart,
   Truck,
   Wrench,
   X,
@@ -66,6 +77,8 @@ export interface StandaloneRequisitionModalProps {
   requireWorkOrder?: boolean;
   /** Valor inicial do toggle de baixa imediata no estoque */
   defaultDeductImmediately?: boolean;
+  /** Requisição existente para edição */
+  initialRequisition?: MaterialRequisition | null;
   /** Título e descrição customizados do modal */
   modalTitle?: string;
   modalDescription?: string;
@@ -97,12 +110,10 @@ const unwrapList = <T,>(raw: any): T[] => {
   return [];
 };
 
-const FALLBACK_DEPARTMENTS: Department[] = [
-  { id: 'OPERATIONAL', name: 'Operacional / Manutenção' },
-  { id: 'STOCK', name: 'Estoque / Almoxarifado' },
-  { id: 'FROTA', name: 'Gestão de Frota' },
-  { id: 'RH_DP', name: 'RH / Administrativo' },
-];
+const INITIAL_DEPARTMENTS: Department[] = mergeMaintenanceDepartments([]).map((d) => ({
+  id: d.value,
+  name: d.label,
+}));
 
 export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProps> = ({
   open,
@@ -115,22 +126,30 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
   initialVehicleId,
   requireWorkOrder = false,
   defaultDeductImmediately,
+  initialRequisition = null,
   modalTitle,
   modalDescription,
 }) => {
+  const isEditing = Boolean(initialRequisition?.id);
   const { toast } = useToast();
   const { user } = useAuth();
+  const canDeductStock = useMemo(() => canDeductStockFromUser(user), [user]);
 
   const [loadingRefs, setLoadingRefs] = useState(false);
   const [searchingServerItems, setSearchingServerItems] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [createdRequisition, setCreatedRequisition] = useState<MaterialRequisition | null>(null);
+  const [openingPdf, setOpeningPdf] = useState(false);
 
   // Listas vindas do banco de dados
   const [catalogItems, setCatalogItems] = useState<UnifiedCatalogItem[]>([]);
   const [serverSearchItems, setServerSearchItems] = useState<UnifiedCatalogItem[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [workOrders, setWorkOrders] = useState<FleetWorkOrder[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
+  const [departments, setDepartments] = useState<Department[]>(INITIAL_DEPARTMENTS);
+  const [stockAvailability, setStockAvailability] = useState<StockItemAvailability | null>(null);
+  const [checkingAvailability, setCheckingAvailability] = useState(false);
+  const [requestPurchase, setRequestPurchase] = useState(false);
 
   // Controles de dropdowns inline pesquisáveis
   const [itemSearch, setItemSearch] = useState('');
@@ -273,10 +292,15 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
         const safeWos = unwrapList<FleetWorkOrder>(rawWos);
         const safeDepts = unwrapList<Department>(rawDepts);
 
+        const mergedDepts: Department[] = mergeMaintenanceDepartments(safeDepts).map((d) => ({
+          id: d.value,
+          name: d.label,
+        }));
+
         setCatalogItems(unifiedItems);
         setVehicles(safeVehicles);
         setWorkOrders(safeWos);
-        setDepartments(safeDepts.length > 0 ? safeDepts : FALLBACK_DEPARTMENTS);
+        setDepartments(mergedDepts);
 
         if (initialWorkOrderId) {
           const matchedWo = safeWos.find((w) => w.id === initialWorkOrderId);
@@ -284,20 +308,36 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
           if (resolvedVehId) {
             setSelectedVehicleId(resolvedVehId);
           }
+          if ((matchedWo as any)?.maintenanceDepartment) {
+            setOriginDepartment((matchedWo as any).maintenanceDepartment);
+          }
         }
 
-        // Selecionar primeiro departamento do banco se ainda não escolhido
+        // Selecionar departamento padrão se ainda não escolhido
         setOriginDepartment((prev) => {
           if (prev) return prev;
-          const list = safeDepts.length > 0 ? safeDepts : FALLBACK_DEPARTMENTS;
-          const manut = list.find((d) =>
-            normalizeText(d.name).includes('manut') || normalizeText(d.name).includes('operac')
+          const manut = mergedDepts.find((d) =>
+            normalizeText(d.name).includes('manutencao mecanica') || normalizeText(d.name).includes('manut')
           );
-          return (manut || list[0])?.name || 'Operacional / Manutenção';
+          return (manut || mergedDepts[0])?.name || 'Manutenção Mecânica';
         });
 
         // Se abriu a partir de uma bateria específica, tentar vincular automaticamente o StockItem
-        if (initialBattery) {
+        if (initialRequisition) {
+          const matchedCatalog = unifiedItems.find(
+            (i) =>
+              (initialRequisition.stockItemId && i.stockItemId === initialRequisition.stockItemId) ||
+              (initialRequisition.itemCode && normalizeText(i.code) === normalizeText(initialRequisition.itemCode))
+          );
+          if (matchedCatalog) {
+            setSelectedCatalogItem(matchedCatalog);
+          }
+          if (initialRequisition.workOrderId && !initialRequisition.vehicleId) {
+            const matchedWo = safeWos.find((w) => w.id === initialRequisition.workOrderId);
+            const woVehId = matchedWo?.vehicle?.id || matchedWo?.vehicleId;
+            if (woVehId) setSelectedVehicleId(woVehId);
+          }
+        } else if (initialBattery) {
           let matchedItem: UnifiedCatalogItem | undefined;
           const notes = initialBattery.notes || '';
           const idMatch = notes.match(/\[STOCK_ITEM:([0-9a-fA-F-]+)\]/);
@@ -338,7 +378,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     return () => {
       cancelled = true;
     };
-  }, [open, initialBattery, initialStockItemId, allowWorkOrderLink]);
+  }, [open, initialBattery, initialStockItemId, initialRequisition, allowWorkOrderLink]);
 
   // Busca complementar no servidor (/api/stock/items/search) quando usuário digita 2+ caracteres
   useEffect(() => {
@@ -382,9 +422,46 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     };
   }, [open, itemSearch]);
 
+  // Verifica saldo livre e reservas exclusivas ao selecionar item do catálogo
+  useEffect(() => {
+    if (!open || !selectedCatalogItem?.stockItemId) {
+      setStockAvailability(null);
+      setCheckingAvailability(false);
+      return;
+    }
+    let cancelled = false;
+    setCheckingAvailability(true);
+    materialRequisitionService
+      .checkAvailability(selectedCatalogItem.stockItemId)
+      .then((avail) => {
+        if (cancelled) return;
+        setStockAvailability(avail);
+        const free = Number(avail.availableFreeQuantity ?? 0);
+        const reqQty = Number(quantity) || 1;
+        if (free < reqQty) {
+          setDeductImmediately(false);
+          setRequestPurchase(true);
+        } else {
+          setRequestPurchase(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStockAvailability(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingAvailability(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, selectedCatalogItem?.stockItemId]);
+
   // Reset / Pré-preenchimento ao abrir o modal
   useEffect(() => {
     if (!open) return;
+    setCreatedRequisition(null);
+    setStockAvailability(null);
+    setRequestPurchase(false);
     setItemSearch('');
     setItemDropdownOpen(false);
     setVehicleSearch('');
@@ -393,13 +470,35 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     setWoDropdownOpen(false);
     setDeptSearch('');
     setDeptDropdownOpen(false);
+
+    if (initialRequisition) {
+      setSelectedWorkOrderId(initialRequisition.workOrderId || '');
+      setSelectedVehicleId(initialRequisition.vehicleId || '');
+      setUrgency(initialRequisition.urgency || 'NORMAL');
+      setOriginDepartment(initialRequisition.originDepartment || 'Manutenção Mecânica');
+      setReceivedByName(initialRequisition.requesterName || (user as any)?.name || (user as any)?.username || '');
+      setDeliveryNotes(initialRequisition.deliveryNotes || '');
+      setDeductImmediately(false);
+      setSelectedCatalogItem(null);
+      setItemName(initialRequisition.itemName || '');
+      setItemCode(initialRequisition.itemCode || '');
+      setQuantity(Number(initialRequisition.quantity) || 1);
+      setUnit(initialRequisition.unit || 'UN');
+      setJustification(initialRequisition.justification || '');
+      return;
+    }
+
     setSelectedWorkOrderId(initialWorkOrderId || '');
     setSelectedVehicleId(initialVehicleId || initialBattery?.vehicleId || '');
     setUrgency('NORMAL');
-    setOriginDepartment(requireWorkOrder ? 'Operacional / Manutenção' : '');
+    setOriginDepartment(requireWorkOrder ? 'Manutenção Mecânica' : '');
     setReceivedByName((user as any)?.name || (user as any)?.username || '');
     setDeliveryNotes('');
-    setDeductImmediately(defaultDeductImmediately !== undefined ? defaultDeductImmediately : !requireWorkOrder);
+    setDeductImmediately(
+      canDeductStock
+        ? (defaultDeductImmediately !== undefined ? defaultDeductImmediately : !requireWorkOrder)
+        : false
+    );
 
     if (initialBattery) {
       const label = [
@@ -427,7 +526,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
       setUnit('UN');
       setJustification('');
     }
-  }, [open, initialBattery, initialStockItemId, initialWorkOrderId, initialVehicleId, requireWorkOrder, defaultDeductImmediately, user]);
+  }, [open, initialRequisition, initialBattery, initialStockItemId, initialWorkOrderId, initialVehicleId, requireWorkOrder, defaultDeductImmediately, user]);
 
   // Lista combinada e filtrada (sem acento) de itens do estoque
   const filteredCatalogItems = useMemo(() => {
@@ -493,6 +592,18 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     [workOrders, selectedWorkOrderId]
   );
 
+  const resolvedVehicleLabel = useMemo(() => {
+    if (selectedVehicle) {
+      return `${selectedVehicle.plate || selectedVehicle.placa} — ${selectedVehicle.brand || selectedVehicle.marca || ''} ${selectedVehicle.model || selectedVehicle.modelo || ''}`.trim();
+    }
+    const woVehPlate = selectedWorkOrder?.vehicle?.plate || (selectedWorkOrder as any)?.vehiclePlate;
+    const woVehModel = selectedWorkOrder?.vehicle?.model || (selectedWorkOrder as any)?.vehicleModel || '';
+    if (woVehPlate) {
+      return `${woVehPlate}${woVehModel ? ` — ${woVehModel}` : ''}`.trim();
+    }
+    return '';
+  }, [selectedVehicle, selectedWorkOrder]);
+
   const handleSelectCatalogItem = (item: UnifiedCatalogItem | null) => {
     setSelectedCatalogItem(item);
     setItemDropdownOpen(false);
@@ -503,9 +614,11 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
       setItemSearch(item.code ? `[${item.code}] ${item.name}` : item.name);
       if (item.currentQuantity < quantity) {
         setDeductImmediately(false);
+        setRequestPurchase(true);
       }
     } else {
       setItemSearch('');
+      setStockAvailability(null);
     }
   };
 
@@ -522,10 +635,27 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     if (woVehId) {
       setSelectedVehicleId(woVehId);
     }
+    if ((wo as any).maintenanceDepartment) {
+      setOriginDepartment((wo as any).maintenanceDepartment);
+    }
   };
 
-  const hasSufficientStock =
-    !selectedCatalogItem || selectedCatalogItem.currentQuantity >= (Number(quantity) || 1);
+  const freeStockQty = stockAvailability
+    ? Number(stockAvailability.availableFreeQuantity ?? 0)
+    : selectedCatalogItem
+    ? selectedCatalogItem.currentQuantity
+    : 0;
+
+  const hasSufficientStock = !selectedCatalogItem
+    ? false
+    : freeStockQty >= (Number(quantity) || 1);
+
+  const isReservedByAnother = Boolean(
+    selectedCatalogItem &&
+      stockAvailability &&
+      !hasSufficientStock &&
+      (stockAvailability.activeReservations?.length || 0) > 0
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -561,10 +691,47 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
       });
       return;
     }
+    if (!isEditing && isReservedByAnother && !requestPurchase) {
+      toast({
+        title: 'Item reservado para outra requisição/mecânico',
+        description: 'Marque "Solicitar compra do item ao Almoxarifado (Cotações)" para prosseguir sem conflito de reserva.',
+        variant: 'destructive',
+      });
+      return;
+    }
 
     try {
       setSubmitting(true);
+
+      if (isEditing && initialRequisition) {
+        const updated = await materialRequisitionService.updateRequisition(initialRequisition.id, {
+          workOrderId: selectedWorkOrderId || undefined,
+          vehicleId: selectedVehicleId || undefined,
+          stockItemId: selectedCatalogItem?.stockItemId || initialRequisition.stockItemId || undefined,
+          itemName: itemName.trim(),
+          itemCode: itemCode.trim() || undefined,
+          quantity: Number(quantity) || 1,
+          unit: unit.trim() || 'UN',
+          urgency,
+          justification: justification.trim(),
+          originDepartment: originDepartment.trim() || 'Manutenção Mecânica',
+        });
+
+        toast({
+          title: 'Requisição atualizada!',
+          description: `Requisição #${updated.requisitionNumber} atualizada com sucesso.`,
+        });
+
+        window.dispatchEvent(new CustomEvent('stock-data-changed'));
+        if (onSuccess) onSuccess();
+        onOpenChange(false);
+        return;
+      }
+
       const isStandalone = !selectedWorkOrderId;
+      const shouldRequestPurchase = requestPurchase || (Boolean(selectedCatalogItem) && !hasSufficientStock);
+      const effectiveDeduct = canDeductStock && deductImmediately && !shouldRequestPurchase && hasSufficientStock;
+
       const payload: CreateRequisitionPayload = {
         workOrderId: selectedWorkOrderId || undefined,
         vehicleId: selectedVehicleId || undefined,
@@ -576,29 +743,33 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
         unit: unit.trim() || 'UN',
         urgency,
         justification: justification.trim(),
-        originDepartment: originDepartment.trim() || 'OPERATIONAL',
+        originDepartment: originDepartment.trim() || 'Manutenção Mecânica',
         standalone: isStandalone,
-        deductStockImmediately: deductImmediately,
+        deductStockImmediately: effectiveDeduct,
+        requestPurchase: shouldRequestPurchase,
+        requesterNameOverride: canDeductStock ? (receivedByName.trim() || undefined) : undefined,
         receivedByName: receivedByName.trim() || undefined,
         deliveryNotes: deliveryNotes.trim() || undefined,
       };
 
       const created = await materialRequisitionService.createRequisition(payload);
+      setCreatedRequisition(created);
+
+      const statusDisplay = getRequisitionStatusDisplay(created.status, created.statusDescription);
 
       toast({
-        title: deductImmediately
+        title: effectiveDeduct
           ? 'Requisição registrada e baixada do estoque!'
+          : shouldRequestPurchase
+          ? 'Solicitação de Compra enviada para Cotações!'
           : 'Requisição enviada ao Almoxarifado!',
-        description: deductImmediately
-          ? `Requisição ${created.requisitionNumber} concluída com baixa automática no saldo de estoque.`
-          : selectedWorkOrder
-          ? `Requisição ${created.requisitionNumber} vinculada à OS #${selectedWorkOrder.osNumber || selectedWorkOrder.id.slice(0, 8)} e ao histórico do veículo.`
-          : `Requisição ${created.requisitionNumber} registrada no Almoxarifado.`,
+        description: `Requisição ${created.requisitionNumber} (${statusDisplay.label})${
+          selectedWorkOrder ? ` vinculada à OS #${selectedWorkOrder.osNumber || selectedWorkOrder.id.slice(0, 8)}` : ''
+        }.`,
       });
 
       window.dispatchEvent(new CustomEvent('stock-data-changed'));
       if (onSuccess) onSuccess();
-      onOpenChange(false);
     } catch (err: any) {
       toast({
         title: 'Erro ao gerar requisição',
@@ -608,6 +779,19 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleResetForNew = () => {
+    setCreatedRequisition(null);
+    setSelectedCatalogItem(null);
+    setStockAvailability(null);
+    setRequestPurchase(false);
+    setItemSearch('');
+    setItemName('');
+    setItemCode('');
+    setQuantity(1);
+    setUnit('UN');
+    setJustification('');
   };
 
   return (
@@ -620,7 +804,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             ) : (
               <ClipboardList className="h-5 w-5 text-seguranca-yellow" />
             )}
-            {modalTitle || (initialBattery ? 'Requisição Avulsa de Bateria' : requireWorkOrder ? 'Requisição de Peças ao Almoxarifado (OS)' : 'Nova Requisição Avulsa ao Almoxarifado')}
+            {modalTitle || (isEditing ? `Editar Requisição #${initialRequisition?.requisitionNumber}` : initialBattery ? 'Requisição Avulsa de Bateria' : requireWorkOrder ? 'Requisição de Peças ao Almoxarifado (OS)' : 'Nova Requisição Avulsa ao Almoxarifado')}
           </DialogTitle>
           <DialogDescription className="text-gray-400 text-xs">
             {modalDescription || (requireWorkOrder
@@ -757,26 +941,94 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
 
             {selectedCatalogItem && (
               <div
-                className={`p-2.5 rounded-lg border text-xs flex items-center justify-between ${
+                className={`p-3 rounded-lg border text-xs space-y-2 ${
                   hasSufficientStock
                     ? 'bg-emerald-950/40 border-emerald-600/40 text-emerald-300'
+                    : isReservedByAnother
+                    ? 'bg-red-950/40 border-red-600/50 text-red-200'
                     : 'bg-amber-950/40 border-amber-600/40 text-amber-300'
                 }`}
               >
-                <span className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    {checkingAvailability ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-gray-300" />
+                    ) : hasSufficientStock ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    ) : isReservedByAnother ? (
+                      <Lock className="h-4 w-4 text-red-400" />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 text-amber-400" />
+                    )}
+                    Físico:{' '}
+                    <strong>
+                      {stockAvailability?.currentQuantity ?? selectedCatalogItem.currentQuantity} {selectedCatalogItem.unit}
+                    </strong>
+                    {stockAvailability && (
+                      <>
+                        {' · '}Reservado:{' '}
+                        <strong>{stockAvailability.reservedQuantity}</strong>
+                        {' · '}Livre:{' '}
+                        <strong>
+                          {stockAvailability.availableFreeQuantity} {selectedCatalogItem.unit}
+                        </strong>
+                      </>
+                    )}
+                  </span>
                   {hasSufficientStock ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <Badge className="bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 text-[10px]">
+                      Disponível p/ Reserva
+                    </Badge>
+                  ) : isReservedByAnother ? (
+                    <Badge className="bg-red-600/30 text-red-200 border border-red-500/40 text-[10px]">
+                      Reservado Exclusivamente
+                    </Badge>
                   ) : (
-                    <AlertTriangle className="h-4 w-4 text-amber-400" />
+                    <Badge className="bg-amber-600/30 text-amber-200 border border-amber-500/40 text-[10px]">
+                      Sem Saldo Livre
+                    </Badge>
                   )}
-                  Saldo atual no almoxarifado:{' '}
-                  <strong>
-                    {selectedCatalogItem.currentQuantity} {selectedCatalogItem.unit}
-                  </strong>
-                </span>
-                {!hasSufficientStock && (
-                  <span className="text-[11px] font-medium">Saldo insuficiente — seguirá para compras/cotação</span>
+                </div>
+
+                {isReservedByAnother && stockAvailability?.activeReservations && (
+                  <div className="text-[11px] bg-black/30 rounded p-2 border border-red-500/30 space-y-0.5">
+                    <div className="font-semibold text-red-300">
+                      Item já reservado no almoxarifado (não pode ser requisitado do estoque por outro usuário):
+                    </div>
+                    {stockAvailability.activeReservations.slice(0, 3).map((res, i) => (
+                      <div key={res.reservationId || i} className="text-red-200/90">
+                        • {res.reservedByName ? `Reservado p/ ${res.reservedByName}` : 'Reservado'}
+                        {res.requisitionNumber ? ` · Req #${res.requisitionNumber}` : ''}
+                        {res.workOrderNumber ? ` · OS #${res.workOrderNumber}` : ''}
+                        {res.vehiclePlate ? ` (${res.vehiclePlate})` : ''} — {res.quantityReserved} {selectedCatalogItem.unit}
+                      </div>
+                    ))}
+                  </div>
                 )}
+              </div>
+            )}
+
+            {/* Opção explícita de Solicitar Compra ao Almoxarifado (Cotações) */}
+            {(isReservedByAnother || !selectedCatalogItem || !hasSufficientStock) && (
+              <div className="p-2.5 rounded-lg bg-amber-950/30 border border-amber-600/40 flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <ShoppingCart className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold text-amber-300">
+                      Solicitar compra do item ao Almoxarifado (Cotações)
+                    </p>
+                    <p className="text-[11px] text-gray-300/80">
+                      Cria automaticamente uma Solicitação de Compra no setor de Compras para iniciar as cotações (status: Aguardando Compra de Item).
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  checked={requestPurchase}
+                  onCheckedChange={(v) => {
+                    setRequestPurchase(v);
+                    if (v) setDeductImmediately(false);
+                  }}
+                />
               </div>
             )}
           </div>
@@ -857,9 +1109,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
                   value={
                     vehicleDropdownOpen
                       ? vehicleSearch
-                      : selectedVehicle
-                      ? `${selectedVehicle.plate || selectedVehicle.placa} — ${selectedVehicle.brand || selectedVehicle.marca || ''} ${selectedVehicle.model || selectedVehicle.modelo || ''}`.trim()
-                      : ''
+                      : resolvedVehicleLabel
                   }
                   onFocus={() => {
                     setVehicleSearch('');
@@ -964,8 +1214,18 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
                       setWoDropdownOpen(true);
                     }}
                     onChange={(e) => {
-                      setWoSearch(e.target.value);
+                      const typed = e.target.value;
+                      setWoSearch(typed);
                       setWoDropdownOpen(true);
+                      const clean = normalizeText(typed).replace(/^#/, '');
+                      if (clean.length >= 3) {
+                        const exactWo = workOrders.find(
+                          (wo) => normalizeText(wo.osNumber) === clean
+                        );
+                        if (exactWo) {
+                          handleSelectWorkOrder(exactWo);
+                        }
+                      }
                     }}
                     placeholder={requireWorkOrder
                       ? 'Informe ou busque o número da OS (ex: OS-2026-000032)...'
@@ -1097,12 +1357,17 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             </div>
 
             <div>
-              <Label className="text-xs text-gray-300 mb-1 block">Retirado / Recebido por</Label>
+              <Label className="text-xs text-gray-300 mb-1 block">
+                Requerente (Usuário Logado{canDeductStock ? ' / Editável' : ''})
+              </Label>
               <Input
                 value={receivedByName}
-                onChange={(e) => setReceivedByName(e.target.value)}
-                placeholder="Nome de quem retirou o item"
-                className="bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9"
+                onChange={(e) => {
+                  if (canDeductStock) setReceivedByName(e.target.value);
+                }}
+                readOnly={!canDeductStock}
+                placeholder="Nome do requerente"
+                className={`bg-seguranca-black border-gray-600 text-seguranca-lightgray text-xs h-9 ${!canDeductStock ? 'opacity-80 cursor-not-allowed' : ''}`}
               />
             </div>
           </div>
@@ -1119,32 +1384,108 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
             />
           </div>
 
-          {/* 7. TOGGLE DE BAIXA IMEDIATA NO ESTOQUE */}
-          <div className="p-3 rounded-lg bg-emerald-950/30 border border-emerald-700/40 space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-emerald-300">
-                  Dar baixa imediata no estoque físico agora
-                </p>
-                <p className="text-[11px] text-gray-400">
-                  {initialBattery
-                    ? 'Deduz do estoque do almoxarifado e, se um veículo foi selecionado, já instala esta bateria no veículo.'
-                    : 'Atualiza o saldo do estoque imediatamente e registra movimentação de saída. Desmarque para deixar pendente para separação no almoxarifado.'}
-                </p>
+          {/* 7. TOGGLE DE BAIXA IMEDIATA NO ESTOQUE (Somente Admin / Gestor / Almoxarifado na criação) */}
+          {isEditing ? null : canDeductStock && !requestPurchase && hasSufficientStock ? (
+            <div className="p-3 rounded-lg bg-emerald-950/30 border border-emerald-700/40 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-emerald-300">
+                    Dar baixa imediata no estoque físico agora
+                  </p>
+                  <p className="text-[11px] text-gray-400">
+                    {initialBattery
+                      ? 'Deduz do estoque do almoxarifado e, se um veículo foi selecionado, já instala esta bateria no veículo.'
+                      : 'Atualiza o saldo do estoque imediatamente e registra movimentação de saída. Desmarque para deixar reservado no almoxarifado.'}
+                  </p>
+                </div>
+                <Switch checked={deductImmediately} onCheckedChange={setDeductImmediately} />
               </div>
-              <Switch checked={deductImmediately} onCheckedChange={setDeductImmediately} />
+
+              {deductImmediately && (
+                <Input
+                  value={deliveryNotes}
+                  onChange={(e) => setDeliveryNotes(e.target.value)}
+                  placeholder="Observação opcional da retirada (ex: entregue no box 3 / garagem)..."
+                  className="bg-seguranca-black border-gray-700 text-xs text-seguranca-lightgray"
+                />
+              )}
             </div>
+          ) : (
+            <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-700/60 text-[11px] text-slate-300 flex items-center gap-2">
+              <Lock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              <span>
+                {!canDeductStock
+                  ? 'Somente Administrador, Gestor, Almoxarifado ou Auxiliar de Almoxarifado dão baixa no estoque físico. Esta requisição ficará registrada como Reservada (se houver saldo) ou Aguardando Compra.'
+                  : requestPurchase || !hasSufficientStock
+                  ? 'Como o item será solicitado para compra/cotação, a baixa no estoque ocorrerá somente após o recebimento no Almoxarifado.'
+                  : 'Requisição será registrada no Almoxarifado.'}
+              </span>
+            </div>
+          )}
 
-            {deductImmediately && (
-              <Input
-                value={deliveryNotes}
-                onChange={(e) => setDeliveryNotes(e.target.value)}
-                placeholder="Observação opcional da retirada (ex: entregue no box 3 / garagem)..."
-                className="bg-seguranca-black border-gray-700 text-xs text-seguranca-lightgray"
-              />
-            )}
-          </div>
+          {createdRequisition ? (
+            <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-white">
+                      Requisição #{createdRequisition.requisitionNumber} gerada com sucesso!
+                    </div>
+                    <div className="text-xs text-emerald-200/80">
+                      Item: {createdRequisition.itemName} ({createdRequisition.quantity} {createdRequisition.unit})
+                      {createdRequisition.workOrderNumber ? ` • OS #${createdRequisition.workOrderNumber}` : ''}
+                      {createdRequisition.vehiclePlate ? ` • Veículo ${createdRequisition.vehiclePlate}` : ''}
+                    </div>
+                  </div>
+                </div>
+                <Badge className={`${getRequisitionStatusDisplay(createdRequisition.status, createdRequisition.statusDescription).className} border`}>
+                  {getRequisitionStatusDisplay(createdRequisition.status, createdRequisition.statusDescription).label}
+                </Badge>
+              </div>
 
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleResetForNew}
+                  className="border-gray-600 text-gray-200 hover:bg-seguranca-black text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1.5" />
+                  Nova Requisição
+                </Button>
+                <Button
+                  type="button"
+                  disabled={openingPdf}
+                  onClick={async () => {
+                    try {
+                      setOpeningPdf(true);
+                      await materialRequisitionService.openPdf(createdRequisition.id, createdRequisition.requisitionNumber);
+                    } catch (err: any) {
+                      toast({
+                        title: 'Erro ao gerar PDF',
+                        description: err?.response?.data?.message || err?.message || 'Não foi possível gerar o PDF da requisição.',
+                        variant: 'destructive',
+                      });
+                    } finally {
+                      setOpeningPdf(false);
+                    }
+                  }}
+                  className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
+                >
+                  {openingPdf ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <FileText className="h-3.5 w-3.5 mr-1.5" />}
+                  Visualizar / Gerar PDF
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => onOpenChange(false)}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                >
+                  Concluir
+                </Button>
+              </div>
+            </div>
+          ) : (
           <DialogFooter className="gap-2 pt-2">
             <Button
               type="button"
@@ -1165,10 +1506,20 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
                   <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
                   Processando...
                 </>
-              ) : deductImmediately ? (
+              ) : isEditing ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4 mr-1.5" />
+                  Salvar Alterações
+                </>
+              ) : canDeductStock && deductImmediately && !requestPurchase && hasSufficientStock ? (
                 <>
                   <CheckCircle2 className="h-4 w-4 mr-1.5" />
                   Gerar Requisição & Baixar Estoque
+                </>
+              ) : requestPurchase || (selectedCatalogItem && !hasSufficientStock) ? (
+                <>
+                  <ShoppingCart className="h-4 w-4 mr-1.5" />
+                  Solicitar Compra ao Almoxarifado
                 </>
               ) : (
                 <>
@@ -1178,6 +1529,7 @@ export const StandaloneRequisitionModal: React.FC<StandaloneRequisitionModalProp
               )}
             </Button>
           </DialogFooter>
+          )}
         </form>
       </DialogContent>
     </Dialog>

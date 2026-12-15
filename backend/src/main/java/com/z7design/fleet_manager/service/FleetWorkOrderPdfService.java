@@ -548,6 +548,7 @@ public class FleetWorkOrderPdfService {
         data.put("anomaliesDescription", order.getAnomaliesDescription());
         data.put("otherDescription", order.getOtherDescription());
         data.put("maintenancePerformed", order.getMaintenancePerformed());
+        data.put("maintenanceDepartment", order.getMaintenanceDepartment());
         data.put("maintenancePerformedLines",
                 buildMaintenancePerformedLines(blankChecklist ? null : order.getMaintenancePerformed(), 16));
         data.put("stopReason", order.getStopReason());
