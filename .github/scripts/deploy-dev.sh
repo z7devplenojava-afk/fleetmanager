@@ -46,7 +46,62 @@ docker compose up -d --force-recreate --remove-orphans || {
 
 if ! docker ps --format '{{.Names}}' | grep -qx traefik; then
   docker start traefik 2>/dev/null || {
-    [ -f /var/www/fluxbus/traefik/docker-compose.yml ] && docker compose -f /var/www/fluxbus/traefik/docker-compose.yml up -d
+    mkdir -p /var/www/fluxbus/traefik/letsencrypt /var/www/fluxbus/traefik/logs /var/www/fluxbus/traefik/dynamic
+    if [ ! -f /var/www/fluxbus/traefik/docker-compose.yml ]; then
+      cat > /var/www/fluxbus/traefik/docker-compose.yml <<'EOF'
+services:
+  traefik:
+    image: traefik:3.0
+    container_name: traefik
+    command:
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=z7network"
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.file.watch=true"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.websecure.transport.respondingTimeouts.readTimeout=300"
+      - "--entrypoints.websecure.transport.respondingTimeouts.writeTimeout=300"
+      - "--entrypoints.websecure.transport.respondingTimeouts.idleTimeout=300"
+      - "--certificatesresolvers.letsencryptresolver.acme.httpchallenge=true"
+      - "--certificatesresolvers.letsencryptresolver.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.letsencryptresolver.acme.email=z7designcode@gmail.com"
+      - "--certificatesresolvers.letsencryptresolver.acme.storage=/etc/traefik/letsencrypt/acme.json"
+      - "--log.level=INFO"
+      - "--log.format=common"
+      - "--accesslog=true"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "/var/www/fluxbus/traefik/letsencrypt:/etc/traefik/letsencrypt"
+      - "/var/www/fluxbus/traefik/logs:/var/log/traefik"
+      - "/var/www/fluxbus/traefik/dynamic:/etc/traefik/dynamic:ro"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"
+    networks:
+      - z7network
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.middlewares.redirect-https.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.redirect-https.redirectscheme.permanent=true"
+      - "traefik.http.routers.http-catchall.rule=hostregexp(`{host:.+}`)"
+      - "traefik.http.routers.http-catchall.entrypoints=web"
+      - "traefik.http.routers.http-catchall.middlewares=redirect-https@docker"
+      - "traefik.http.routers.http-catchall.priority=1"
+
+networks:
+  z7network:
+    external: true
+    name: z7network
+EOF
+    fi
+    docker compose -f /var/www/fluxbus/traefik/docker-compose.yml up -d
   } || true
 fi
 
