@@ -136,24 +136,19 @@ public class FleetWorkOrderService {
                     .ifPresent(wp -> dto.setWorkPostName(wp.getName()));
         }
 
-        // Completa mechanicName apenas a partir do mecânico ou responsável técnico (nunca com o nome do motorista)
-        if (dto.getMechanicName() == null || dto.getMechanicName().isBlank()) {
-            if (dto.getMechanicId() != null) {
-                dto.setMechanicName(resolvePersonName(dto.getMechanicId()));
-            } else if (dto.getResponsibleId() != null) {
-                dto.setMechanicName(resolvePersonName(dto.getResponsibleId()));
-            }
+        // Completa mechanicName apenas a partir do mechanicId
+        if ((dto.getMechanicName() == null || dto.getMechanicName().isBlank()) && dto.getMechanicId() != null) {
+            dto.setMechanicName(resolvePersonName(dto.getMechanicId()));
         }
 
-        // Completa responsibleName priorizando responsibleId quando selecionado
+        // Completa responsibleName apenas quando responsibleId estiver preenchido (nunca copia mechanicName)
         if (dto.getResponsibleId() != null) {
             String resolvedResp = resolvePersonName(dto.getResponsibleId());
             if (resolvedResp != null && !resolvedResp.isBlank()) {
                 dto.setResponsibleName(resolvedResp);
             }
-        }
-        if (dto.getResponsibleName() == null || dto.getResponsibleName().isBlank()) {
-            dto.setResponsibleName(dto.getMechanicName());
+        } else {
+            dto.setResponsibleName(null);
         }
 
         // Completa supervisorName quando supervisorId estiver preenchido
@@ -547,8 +542,8 @@ public class FleetWorkOrderService {
 
         boolean creatorIsDriver = currentUser != null && isUserDriver(currentUser);
         UUID resolvedRequesterId = dto.getRequesterId() != null ? dto.getRequesterId() : (currentUser != null ? currentUser.getId() : null);
-        UUID resolvedResponsibleId = dto.getResponsibleId() != null ? dto.getResponsibleId()
-                : (currentUser != null && !creatorIsDriver ? currentUser.getId() : null);
+        // Campo "1. Responsável Técnico / Mecânico" é opcional e só deve ser salvo quando explicitamente selecionado
+        UUID resolvedResponsibleId = dto.getResponsibleId();
 
         String createRespSig = (dto.getResponsibleSignature() != null && !dto.getResponsibleSignature().isBlank())
                 ? dto.getResponsibleSignature().trim() : null;

@@ -1582,10 +1582,12 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     requesterId: order.requesterId,
                     garageId: order.garageId,
                     garageName: order.garageName,
-                    responsibleName: (order.responsibleName && order.responsibleName.trim() && !order.responsibleName.toLowerCase().includes('(motorista)'))
-                        ? order.responsibleName
-                        : (order.responsibleId && !resp.toLowerCase().includes('(motorista)') ? resp : undefined),
-                    responsibleId: order.responsibleId || order.mechanicId || undefined,
+                    responsibleName: order.responsibleId
+                        ? ((order.responsibleName && order.responsibleName.trim() && !order.responsibleName.toLowerCase().includes('(motorista)'))
+                            ? order.responsibleName
+                            : (!resp.toLowerCase().includes('(motorista)') ? resp : undefined))
+                        : undefined,
+                    responsibleId: order.responsibleId || undefined,
                     responsibleSignature: order.responsibleSignature?.startsWith('data:image/') ? order.responsibleSignature : '',
                     supervisorSignature: order.supervisorSignature?.startsWith('data:image/') ? order.supervisorSignature : '',
                     releaseSignature: order.releaseSignature?.startsWith('data:image/') ? order.releaseSignature : '',
@@ -2427,7 +2429,11 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     ...p,
                     ...savedOrder,
                     id: savedOrder.id,
-                    osNumber: savedOrder.osNumber
+                    osNumber: savedOrder.osNumber,
+                    responsibleId: savedOrder.responsibleId || undefined,
+                    responsibleName: savedOrder.responsibleId ? (savedOrder.responsibleName || undefined) : undefined,
+                    supervisorId: savedOrder.supervisorId || undefined,
+                    supervisorName: savedOrder.supervisorId ? (savedOrder.supervisorName || undefined) : undefined,
                 }));
 
                 if (!keepOpen) {
