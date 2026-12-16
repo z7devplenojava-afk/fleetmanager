@@ -8,10 +8,10 @@ import com.z7design.fleet_manager.repository.EmployeeRepository;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -38,7 +38,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class EmployeePdfImportService {
 
@@ -48,6 +47,35 @@ public class EmployeePdfImportService {
     private final DriverRepository driverRepository;
     private final DepartmentRepository departmentRepository;
     private final com.z7design.fleet_manager.repository.UserRepository userRepository;
+    private final UserCompanyResolver userCompanyResolver;
+
+    public EmployeePdfImportService(
+            EmployeeRepository employeeRepository,
+            CompanyRepository companyRepository,
+            PositionRepository positionRepository,
+            DriverRepository driverRepository,
+            DepartmentRepository departmentRepository,
+            com.z7design.fleet_manager.repository.UserRepository userRepository) {
+        this(employeeRepository, companyRepository, positionRepository, driverRepository, departmentRepository, userRepository, null);
+    }
+
+    @Autowired
+    public EmployeePdfImportService(
+            EmployeeRepository employeeRepository,
+            CompanyRepository companyRepository,
+            PositionRepository positionRepository,
+            DriverRepository driverRepository,
+            DepartmentRepository departmentRepository,
+            com.z7design.fleet_manager.repository.UserRepository userRepository,
+            UserCompanyResolver userCompanyResolver) {
+        this.employeeRepository = employeeRepository;
+        this.companyRepository = companyRepository;
+        this.positionRepository = positionRepository;
+        this.driverRepository = driverRepository;
+        this.departmentRepository = departmentRepository;
+        this.userRepository = userRepository;
+        this.userCompanyResolver = userCompanyResolver;
+    }
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -61,6 +89,12 @@ public class EmployeePdfImportService {
         private List<EmployeeSummary> employees = new ArrayList<>();
         private List<String> errors = new ArrayList<>();
         private String message;
+        private boolean requiresCnpjConfirmation;
+        private String targetCompanyId;
+        private String targetCompanyName;
+        private String targetCompanyCnpj;
+        private List<String> detectedCnpjs = new ArrayList<>();
+        private int pendingRecordsCount;
 
         @Data
         @AllArgsConstructor
@@ -76,6 +110,14 @@ public class EmployeePdfImportService {
     }
 
     public PdfImportResult importEmployeeFromPdf(MultipartFile file) throws IOException {
+        return importEmployeeFromPdf(file, null, null, false);
+    }
+
+    public PdfImportResult importEmployeeFromPdf(
+            MultipartFile file,
+            UUID targetCompanyId,
+            String targetCnpj,
+            boolean confirmCnpjMismatch) throws IOException {
         if (file.isEmpty()) {
             throw new IllegalArgumentException("O arquivo PDF enviado está vazio.");
         }
@@ -103,62 +145,7 @@ public class EmployeePdfImportService {
                 pageList.add(stripper.getText(document));
             }
 
-            // Agrupamento inteligente por funcionário:
-            // Cada empregado possui normalmente 2 páginas (frente com dados pessoais e verso com históricos),
-            // ambas compartilhando o cabeçalho "Código: 000972 Nome: ADAIR JOSE SOARES DE ABREU" ou "001146Código:".
-            Pattern codigoHeaderPattern = Pattern.compile("(?i)(?:C[oó]digo\\s*:\\s*(\\d+)|(\\d{4,8})\\s*C[oó]digo:)");
-            String currentCode = null;
-            StringBuilder currentEmployeeText = new StringBuilder();
-
-            for (String pText : pageList) {
-                if (pText == null || pText.isBlank()) continue;
-                Matcher cm = codigoHeaderPattern.matcher(pText);
-                String pageCode = null;
-                if (cm.find()) {
-                    pageCode = cm.group(1) != null ? cm.group(1) : cm.group(2);
-                }
-
-                if (pageCode != null && !pageCode.equals(currentCode) && currentCode != null) {
-                    pdfBlocks.add(currentEmployeeText.toString());
-                    currentEmployeeText = new StringBuilder();
-                }
-                if (pageCode != null) {
-                    currentCode = pageCode;
-                }
-                currentEmployeeText.append(pText).append("\n");
-            }
-            if (currentEmployeeText.length() > 0) {
-                pdfBlocks.add(currentEmployeeText.toString());
-            }
-
-            // Fallback caso o padrão de código não se aplique (outros formatos de PDF)
-            if (pdfBlocks.isEmpty()) {
-                StringBuilder fullTextBuilder = new StringBuilder();
-                for (String p : pageList) fullTextBuilder.append(p).append("\n---PAGE_BREAK---\n");
-                String fullText = fullTextBuilder.toString();
-                String[] pageBlocks = fullText.split("---PAGE_BREAK---");
-                if (pageBlocks.length > 1) {
-                    for (String page : pageBlocks) {
-                        if (page != null && (page.toLowerCase().contains("nome") || page.toLowerCase().contains("cpf") || page.toLowerCase().contains("empregado") || page.toLowerCase().contains("ficha"))) {
-                            pdfBlocks.add(page);
-                        }
-                    }
-                }
-                if (pdfBlocks.isEmpty()) {
-                    String[] rawBlocks = fullText.split("(?i)(?=(?:FICHA\\s+DE\\s+REGISTRO|Empresa\\s*:?|Razão\\s*Social\\s*:?))");
-                    if (rawBlocks.length <= 1) {
-                        rawBlocks = fullText.split("(?i)(?=(?:Nome\\s*:?|Empregado\\s*:?|Trabalhador\\s*:?))");
-                    }
-                    for (String block : rawBlocks) {
-                        if (block != null && (block.toLowerCase().contains("nome") || block.toLowerCase().contains("cpf") || block.toLowerCase().contains("mat") || block.toLowerCase().contains("empregado"))) {
-                            pdfBlocks.add(block);
-                        }
-                    }
-                }
-                if (pdfBlocks.isEmpty() && !fullText.trim().isEmpty()) {
-                    pdfBlocks.add(fullText);
-                }
-            }
+            pdfBlocks.addAll(splitPagesIntoEmployeeBlocks(pageList));
         }
 
         log.info("Encontrados {} blocos de funcionários no PDF.", pdfBlocks.size());
@@ -169,34 +156,80 @@ public class EmployeePdfImportService {
             return result;
         }
 
-        for (int index = 0; index < pdfBlocks.size(); index++) {
-            String blockText = pdfBlocks.get(index);
-            try {
-                EmployeeSavedStatus status = parseAndSaveSingleEmployeeBlock(blockText);
-                if (status != null && status.getEmployee() != null) {
-                    Employee emp = status.getEmployee();
-                    result.setTotalProcessed(result.getTotalProcessed() + 1);
-                    if (status.isNew()) {
-                        result.setCreatedCount(result.getCreatedCount() + 1);
-                    } else {
-                        result.setUpdatedCount(result.getUpdatedCount() + 1);
+        // Resolver empresa de destino autorizada quando informada explicitamente (ID, CNPJ ou tenant ativo)
+        Company resolvedTargetCompany = resolveAuthorizedCompany(targetCompanyId, targetCnpj);
+
+        // Pré-verificação de CNPJ antes de alterar o banco de dados:
+        // se algum CNPJ no PDF divergir do CNPJ da empresa selecionada, solicita confirmação explícita do usuário.
+        java.util.Set<String> detectedCnpjs = new java.util.LinkedHashSet<>();
+        for (String blockText : pdfBlocks) {
+            String blockCnpj = extractEmployerCnpj(blockText);
+            if (blockCnpj != null && !blockCnpj.isBlank() && blockCnpj.replaceAll("[^0-9]", "").length() >= 11) {
+                detectedCnpjs.add(blockCnpj.trim());
+            }
+        }
+
+        if (resolvedTargetCompany != null && !confirmCnpjMismatch) {
+            List<String> mismatches = UserCompanyResolver.findCnpjMismatches(resolvedTargetCompany, detectedCnpjs);
+            if (!mismatches.isEmpty()) {
+                result.setRequiresCnpjConfirmation(true);
+                result.setTargetCompanyId(resolvedTargetCompany.getId().toString());
+                result.setTargetCompanyName(resolvedTargetCompany.getName());
+                result.setTargetCompanyCnpj(resolvedTargetCompany.getCnpj());
+                result.setDetectedCnpjs(mismatches);
+                result.setPendingRecordsCount(pdfBlocks.size());
+                result.setMessage(String.format(
+                        "O CNPJ encontrado no PDF (%s) é diferente do CNPJ cadastrado para %s (%s). Confirme para importar na base selecionada.",
+                        String.join(", ", mismatches),
+                        resolvedTargetCompany.getName(),
+                        resolvedTargetCompany.getCnpj() != null && !resolvedTargetCompany.getCnpj().isBlank()
+                                ? resolvedTargetCompany.getCnpj()
+                                : "sem CNPJ cadastrado"));
+                return result;
+            }
+        }
+
+        UUID previousTenant = com.z7design.fleet_manager.tenant.TenantContext.getCurrentTenant();
+        try {
+            if (resolvedTargetCompany != null && resolvedTargetCompany.getId() != null) {
+                com.z7design.fleet_manager.tenant.TenantContext.setCurrentTenant(resolvedTargetCompany.getId());
+            }
+
+            for (int index = 0; index < pdfBlocks.size(); index++) {
+                String blockText = pdfBlocks.get(index);
+                try {
+                    EmployeeSavedStatus status = parseAndSaveSingleEmployeeBlock(blockText, resolvedTargetCompany);
+                    if (status != null && status.getEmployee() != null) {
+                        Employee emp = status.getEmployee();
+                        result.setTotalProcessed(result.getTotalProcessed() + 1);
+                        if (status.isNew()) {
+                            result.setCreatedCount(result.getCreatedCount() + 1);
+                        } else {
+                            result.setUpdatedCount(result.getUpdatedCount() + 1);
+                        }
+
+                        String compName = emp.getEmpresaNome();
+                        String compCnpj = emp.getEmpresaCnpj();
+
+                        result.getEmployees().add(new PdfImportResult.EmployeeSummary(
+                                emp.getId() != null ? emp.getId().toString() : null,
+                                emp.getName(),
+                                emp.getDocument(),
+                                compName,
+                                compCnpj,
+                                status.isNew()
+                        ));
                     }
-
-                    String compName = emp.getEmpresaNome();
-                    String compCnpj = emp.getEmpresaCnpj();
-
-                    result.getEmployees().add(new PdfImportResult.EmployeeSummary(
-                            emp.getId() != null ? emp.getId().toString() : null,
-                            emp.getName(),
-                            emp.getDocument(),
-                            compName,
-                            compCnpj,
-                            status.isNew()
-                    ));
+                } catch (Exception e) {
+                    log.error("Erro ao importar funcionário bloco #{}: {}", index + 1, e.getMessage(), e);
+                    result.getErrors().add("Erro no bloco #" + (index + 1) + ": " + e.getMessage());
                 }
-            } catch (Exception e) {
-                log.error("Erro ao importar funcionário bloco #{}: {}", index + 1, e.getMessage(), e);
-                result.getErrors().add("Erro no bloco #" + (index + 1) + ": " + e.getMessage());
+            }
+        } finally {
+            if (previousTenant != null) {
+                com.z7design.fleet_manager.tenant.TenantContext.setCurrentTenant(previousTenant);
+            } else {
+                com.z7design.fleet_manager.tenant.TenantContext.clear();
             }
         }
 
@@ -206,8 +239,36 @@ public class EmployeePdfImportService {
         return result;
     }
 
+    private Company resolveAuthorizedCompany(UUID targetCompanyId, String targetCnpj) {
+        if (userCompanyResolver != null) {
+            return userCompanyResolver.resolveAuthorizedTargetCompanyForImport(targetCompanyId, targetCnpj).orElse(null);
+        }
+        if (targetCompanyId != null) {
+            return companyRepository.findById(targetCompanyId).orElse(null);
+        }
+        String digits = UserCompanyResolver.normalizeCnpjDigits(targetCnpj);
+        if (!digits.isEmpty()) {
+            List<Company> list = companyRepository.findByNormalizedCnpj(digits);
+            if (!list.isEmpty()) return list.get(0);
+        }
+        UUID tenantId = com.z7design.fleet_manager.tenant.TenantContext.getCurrentTenant();
+        return tenantId != null ? companyRepository.findById(tenantId).orElse(null) : null;
+    }
+
+    private String extractEmployerCnpj(String text) {
+        String cnpjCei = extractValue(text, "(?:CNPJ(?:\\s*/\\s*(?:CEI|MF))?|C\\.?N\\.?P\\.?J\\.?(?:\\s*/\\s*(?:CEI|MF))?|CEI|Inscrição\\s*(?:Federal|do\\s*Empregador))\\s*[:\\s]+([\\d./-]+)");
+        if (cnpjCei == null || cnpjCei.isBlank() || cnpjCei.replaceAll("[^0-9]", "").length() < 11) {
+            Pattern cnpjPattern = Pattern.compile("(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2})");
+            Matcher cnpjMatcher = cnpjPattern.matcher(text);
+            if (cnpjMatcher.find()) {
+                cnpjCei = cnpjMatcher.group(1);
+            }
+        }
+        return cnpjCei;
+    }
+
     public Employee parseAndSaveEmployee(String text) {
-        EmployeeSavedStatus status = parseAndSaveSingleEmployeeBlock(text);
+        EmployeeSavedStatus status = parseAndSaveSingleEmployeeBlock(text, null);
         return status != null ? status.getEmployee() : null;
     }
 
@@ -220,20 +281,18 @@ public class EmployeePdfImportService {
 
     @Transactional
     public EmployeeSavedStatus parseAndSaveSingleEmployeeBlock(String text) {
+        return parseAndSaveSingleEmployeeBlock(text, null);
+    }
+
+    @Transactional
+    public EmployeeSavedStatus parseAndSaveSingleEmployeeBlock(String text, Company forcedTargetCompany) {
         // 1. Extração de Dados do Empregador (Empresa)
         String empresaRazaoSocial = extractValue(text, "(?:Empresa|Razão\\s*Social|Empregador|Da\\s+firma)\\s*:\\s*([^\\n\\r]+?)(?=\\s*Nº|\\s*CNPJ|\\s*C\\.N\\.P\\.J|$)");
         if (empresaRazaoSocial == null || empresaRazaoSocial.isBlank()) {
             empresaRazaoSocial = extractValue(text, "(?:Da\\s+firma|Empregador|Razão\\s*Social|Empresa)[:\\s]+([^\\n\\r]+)");
         }
 
-        String cnpjCei = extractValue(text, "(?:CNPJ(?:\\s*/\\s*(?:CEI|MF))?|C\\.?N\\.?P\\.?J\\.?(?:\\s*/\\s*(?:CEI|MF))?|CEI|Inscrição\\s*(?:Federal|do\\s*Empregador))\\s*[:\\s]+([\\d./-]+)");
-        if (cnpjCei == null || cnpjCei.isBlank() || cnpjCei.replaceAll("[^0-9]", "").length() < 11) {
-            Pattern cnpjPattern = Pattern.compile("(\\d{2}\\.\\d{3}\\.\\d{3}/\\d{4}-\\d{2})");
-            Matcher cnpjMatcher = cnpjPattern.matcher(text);
-            if (cnpjMatcher.find()) {
-                cnpjCei = cnpjMatcher.group(1);
-            }
-        }
+        String cnpjCei = extractEmployerCnpj(text);
 
         String ativFederal = extractValue(text, "Ativ\\s*Federal\\s*:\\s*([\\d.-/]+)");
         String empresaEndereco = extractValue(text, "(?:Empresa\\s*)?Endereço\\s*:\\s*([^\\n\\r]+?)(?=\\s*Bairro|$)");
@@ -244,11 +303,10 @@ public class EmployeePdfImportService {
         UUID currentTenantCompanyId = com.z7design.fleet_manager.tenant.TenantContext.getCurrentTenant();
         boolean superAdmin = isSuperAdmin();
 
-        Company company = null;
+        Company company = forcedTargetCompany;
 
-        // Se o usuário autenticado pertence a um tenant (não é SUPER_ADMIN), a empresa OBRIGATORIAMENTE
-        // deve ser a do próprio tenant para respeitar o isolamento multi-empresa e o TenantHibernateEventListener.
-        if (currentTenantCompanyId != null && !superAdmin) {
+        // Se não veio empresa selecionada explicitamente, usa o tenant ativo do usuário (se não SUPER_ADMIN)
+        if (company == null && currentTenantCompanyId != null && !superAdmin) {
             Optional<Company> optComp = companyRepository.findById(currentTenantCompanyId);
             if (optComp.isPresent()) {
                 company = optComp.get();
@@ -359,6 +417,9 @@ public class EmployeePdfImportService {
         if (cm.find()) {
             codigo = cm.group(1) != null ? cm.group(1).trim() : (cm.group(3) != null ? cm.group(3).trim() : null);
             headerNome = cm.group(2) != null ? cm.group(2).trim() : null;
+        }
+        if (codigo == null) {
+            codigo = extractValue(text, "C[oó]digo\\s*:\\s*(\\d+)");
         }
 
         String matricula = extractValue(text, "(?:Matr[ií]cula|Mat:?)\\s*:\\s*(\\d+)");
@@ -573,82 +634,117 @@ public class EmployeePdfImportService {
             if (mNasc.find()) nascimentoStr = mNasc.group(1);
         }
         String grauInstrucao = extractValue(dadosPessoaisSection, "Grau\\s*de\\s*Instrução\\s*:\\s*([^\\n\\r]+)");
-        String nacionalidade = extractValue(dadosPessoaisSection, "Nacionalidade\\s*:\\s*([^\\n\\r]+)");
+        String nacionalidade = extractValue(dadosPessoaisSection, "Nacionalidade\\s*:\\s*([^\\n\\r]+?)(?=\\s*Naturalidade\\s*:|$)");
         String naturalidade = extractValue(dadosPessoaisSection, "Naturalidade\\s*:\\s*([^\\n\\r]+)");
 
-        // 3.4. Seção DADOS EMPREGATÍCIOS
-        String dadosEmpregaticiosSection = employeeSectionText;
-        int deIdx = employeeSectionText.indexOf("DADOS EMPREGATÍCIOS");
-        if (deIdx >= 0) {
-            int ferIdx = employeeSectionText.indexOf("FÉRIAS");
-            if (ferIdx > deIdx) {
-                dadosEmpregaticiosSection = employeeSectionText.substring(deIdx, ferIdx);
-            } else {
-                dadosEmpregaticiosSection = employeeSectionText.substring(deIdx);
-            }
-        }
+        // 3.4. Seção DADOS EMPREGATÍCIOS / CONTRATO DE TRABALHO (case-insensitive e multi-layout)
+        String dadosEmpregaticiosSection = sliceContractSection(employeeSectionText);
 
         String admissaoStr = null;
-        String demissaoStr = extractValue(dadosEmpregaticiosSection, "Data\\s*de\\s*Demiss[aäão]+\\s*:\\s*(\\d{2}/\\d{2}/\\d{4})");
+        String demissaoStr = extractTerminationDateString(dadosEmpregaticiosSection);
+        if (demissaoStr == null) {
+            demissaoStr = extractTerminationDateString(employeeSectionText);
+        }
         String depto = null;
         String funcao = null;
-        String cbo = extractValue(dadosEmpregaticiosSection, "CBO\\s*:\\s*(\\d+)");
+        String cbo = extractCboCode(dadosEmpregaticiosSection);
+        if (cbo == null) {
+            cbo = extractCboCode(employeeSectionText);
+        }
         String salarioAtualStr = null;
         String optanteFgtsStr = null;
         String formaPagamento = null;
         String horasMes = null;
         String horasSemana = null;
+        String escalaStr = null;
+        String horarioStr = null;
 
-        if (dadosEmpregaticiosSection.contains("Data de Admiss")) {
-            String[] deLines = dadosEmpregaticiosSection.split("\\r?\\n");
-            List<String> trimmed = new ArrayList<>();
-            for (String l : deLines) {
-                String tr = l.trim();
-                if (!tr.isEmpty()) trimmed.add(tr);
+        // 3.4.1 Parsing tabular inteligente (Alterdata multi-linha OU mesma linha OU cabeçalho+linha de valores)
+        String[] deLines = dadosEmpregaticiosSection.split("\\r?\\n");
+        List<String> trimmed = new ArrayList<>();
+        for (String l : deLines) {
+            String tr = l.trim();
+            if (!tr.isEmpty()) trimmed.add(tr);
+        }
+        for (int i = 0; i < trimmed.size(); i++) {
+            String line = trimmed.get(i);
+            // Padrão linha tabular única: "08/05/2024   MOTORISTA DE ONIBUS URBANO   782405   220:00"
+            Matcher sameLineMatcher = Pattern.compile("^(\\d{2}/\\d{2}/\\d{4})\\s+([A-Za-zÀ-ÿ][^\\d\\r\\n]{2,}?)\\s+(\\d{4}-?\\d{2}|\\d{6})(?:\\s|$)").matcher(line);
+            if (sameLineMatcher.find()) {
+                if (admissaoStr == null) admissaoStr = sameLineMatcher.group(1);
+                if (funcao == null) {
+                    String candidateRole = sanitizeExtractedRole(sameLineMatcher.group(2));
+                    if (candidateRole != null) funcao = candidateRole;
+                }
+                if (cbo == null) cbo = sameLineMatcher.group(3).replaceAll("[^0-9]", "");
+                continue;
             }
-            for (int i = 0; i < trimmed.size(); i++) {
-                String line = trimmed.get(i);
-                if (line.matches("^\\d{2}/\\d{2}/\\d{4}$") && admissaoStr == null) {
-                    admissaoStr = line;
-                    if (i + 1 < trimmed.size() && !trimmed.get(i + 1).contains(":")) {
-                        funcao = trimmed.get(i + 1);
+
+            if (line.matches("^\\d{2}/\\d{2}/\\d{4}$") && admissaoStr == null) {
+                admissaoStr = line;
+                if (i + 1 < trimmed.size() && !trimmed.get(i + 1).contains(":")) {
+                    String candidateRole = sanitizeExtractedRole(trimmed.get(i + 1));
+                    if (candidateRole != null) funcao = candidateRole;
+                }
+                if (i + 2 < trimmed.size() && trimmed.get(i + 2).matches("^\\d+:\\d+$")) {
+                    horasMes = trimmed.get(i + 2);
+                }
+            } else if (line.matches("^\\d{2}/\\d{2}/\\d{4}$") && optanteFgtsStr == null && admissaoStr != null) {
+                optanteFgtsStr = line;
+                if (i + 1 < trimmed.size() && !trimmed.get(i + 1).contains(":") && depto == null) {
+                    String candidateDept = trimmed.get(i + 1).trim();
+                    if (!isNoiseHeaderToken(candidateDept)) {
+                        depto = candidateDept;
                     }
-                    if (i + 2 < trimmed.size() && trimmed.get(i + 2).matches("^\\d+:\\d+$")) {
-                        horasMes = trimmed.get(i + 2);
-                    }
-                } else if (line.matches("^\\d{2}/\\d{2}/\\d{4}$") && optanteFgtsStr == null && admissaoStr != null) {
-                    optanteFgtsStr = line;
-                    if (i + 1 < trimmed.size() && !trimmed.get(i + 1).contains(":")) {
-                        depto = trimmed.get(i + 1);
-                    }
-                    if (i + 2 < trimmed.size() && trimmed.get(i + 2).matches("^\\d+:\\d+$")) {
-                        horasSemana = trimmed.get(i + 2);
-                    }
-                } else if (line.matches("^[0-9]{1,3}(?:\\.[0-9]{3})*,[0-9]{2}$") && salarioAtualStr == null) {
-                    salarioAtualStr = line;
-                    if (i - 1 >= 0 && (trimmed.get(i - 1).equalsIgnoreCase("Mensal") || trimmed.get(i - 1).equalsIgnoreCase("Mensalista") || trimmed.get(i - 1).equalsIgnoreCase("Horista"))) {
-                        formaPagamento = trimmed.get(i - 1);
-                    }
+                }
+                if (i + 2 < trimmed.size() && trimmed.get(i + 2).matches("^\\d+:\\d+$")) {
+                    horasSemana = trimmed.get(i + 2);
+                }
+            } else if (line.matches("^[0-9]{1,3}(?:\\.[0-9]{3})*,[0-9]{2}$") && salarioAtualStr == null) {
+                salarioAtualStr = line;
+                if (i - 1 >= 0 && (trimmed.get(i - 1).equalsIgnoreCase("Mensal") || trimmed.get(i - 1).equalsIgnoreCase("Mensalista") || trimmed.get(i - 1).equalsIgnoreCase("Horista"))) {
+                    formaPagamento = trimmed.get(i - 1);
                 }
             }
         }
 
-        // Fallbacks
-        if (admissaoStr == null) admissaoStr = extractValue(dadosEmpregaticiosSection, "Data\\s*de\\s*Admiss[aäão]+[^\n\\d]*(\\d{2}/\\d{2}/\\d{4})");
-        if (funcao == null) funcao = extractValue(dadosEmpregaticiosSection, "Funç[aäão]+:\\s*([^\\n\\r]+?)(?=\\s*CBO|\\s*Horas|\\s*Depto|$)");
-        if (depto == null) depto = extractValue(dadosEmpregaticiosSection, "Depto\\s*:\\s*([^\\n\\r]+?)(?=\\s*Funç|\\s*CBO|\\s*Horas|$)");
-        if (salarioAtualStr == null) salarioAtualStr = extractValue(dadosEmpregaticiosSection, "Salário\\s*Atual\\s*:\\s*([0-9.,]+)");
-        if (optanteFgtsStr == null) optanteFgtsStr = extractValue(dadosEmpregaticiosSection, "Data\\s*de\\s*Opç[aäão]+\\s*FGTS\\s*:\\s*(\\d{2}/\\d{2}/\\d{4})");
-        if (formaPagamento == null) formaPagamento = extractValue(dadosEmpregaticiosSection, "Forma\\s*de\\s*Pagamento\\s*:\\s*([^\\n\\r]+?)(?=\\s*Data\\s*de\\s*Demiss|$)");
-        if (horasMes == null) horasMes = extractValue(dadosEmpregaticiosSection, "Horas\\s*Mês\\s*:\\s*([^\\n\\r]+?)(?=\\s*Horas|$)");
-        if (horasSemana == null) horasSemana = extractValue(dadosEmpregaticiosSection, "Horas\\s*Semana\\s*:\\s*([^\\n\\r]+?)(?=\\s*Salário|$)");
+        // 3.4.2 Fallbacks por rótulos flexíveis (suporta "Cargo:", "Função:", mesma linha ou próxima linha, etc.)
+        if (admissaoStr == null) {
+            admissaoStr = extractAdmissionDateString(dadosEmpregaticiosSection);
+            if (admissaoStr == null) admissaoStr = extractAdmissionDateString(employeeSectionText);
+        }
+        if (funcao == null) {
+            String rawRole = extractRoleByLabels(dadosEmpregaticiosSection);
+            if (rawRole == null) rawRole = extractRoleByLabels(employeeSectionText);
+            if (rawRole != null) {
+                Matcher trailingCbo = Pattern.compile("\\s+(\\d{4}-?\\d{2}|\\d{6})$").matcher(rawRole);
+                if (trailingCbo.find()) {
+                    if (cbo == null) cbo = trailingCbo.group(1).replaceAll("[^0-9]", "");
+                    rawRole = rawRole.substring(0, trailingCbo.start()).trim();
+                }
+                funcao = sanitizeExtractedRole(rawRole);
+            }
+        }
+        if (depto == null) {
+            depto = extractDepartmentByLabels(dadosEmpregaticiosSection);
+            if (depto == null) depto = extractDepartmentByLabels(employeeSectionText);
+        }
+        if (salarioAtualStr == null) salarioAtualStr = extractValue(dadosEmpregaticiosSection, "(?:Sal[aá]rio\\s*(?:Atual|Base|Contratual)?|Remunera[cç][aã]o)\\s*[:\\s]+(?:R\\$\\s*)?([0-9.,]+)");
+        if (optanteFgtsStr == null) optanteFgtsStr = extractValue(dadosEmpregaticiosSection, "(?:Data\\s*(?:de)?\\s*Op[cç][aã]o\\s*FGTS|Optante\\s*FGTS[^\\d\\n]*?)\\s*[:\\s]*(\\d{2}/\\d{2}/\\d{4})");
+        if (formaPagamento == null) formaPagamento = extractValue(dadosEmpregaticiosSection, "(?:Forma|Modo)\\s*(?:de)?\\s*(?:Pagamento|Pgto)\\s*:\\s*([^\\n\\r]+?)(?=\\s*(?:Per[ií]odo|Data\\s*de\\s*Demiss|Demiss|$))");
+        if (horasMes == null) horasMes = extractValue(dadosEmpregaticiosSection, "Horas\\s*M[eê]s\\s*:\\s*([^\\n\\r]+?)(?=\\s*Horas|\\s*Escala|\\s*Hor[aá]rio|$)");
+        if (horasSemana == null) horasSemana = extractValue(dadosEmpregaticiosSection, "Horas\\s*Semana\\s*:\\s*([^\\n\\r]+?)(?=\\s*Sal[aá]rio|\\s*Escala|\\s*Hor[aá]rio|$)");
+
+        escalaStr = extractWorkScheduleScale(dadosEmpregaticiosSection, employeeSectionText);
+        horarioStr = extractWorkHours(dadosEmpregaticiosSection, employeeSectionText, escalaStr, horasMes, horasSemana);
 
         // 3.5. Seção ALTERAÇÃO SALARIAL (buscar salário mais recente atualizado)
         String finalSalarioStr = salarioAtualStr;
-        if (employeeSectionText.contains("ALTERAÇÃO SALARIAL")) {
-            int altSalIdx = employeeSectionText.indexOf("ALTERAÇÃO SALARIAL");
-            int altFunIdx = employeeSectionText.indexOf("ALTERAÇÃO DE FUNÇÃO");
-            String altSalSec = (altFunIdx > altSalIdx) ? employeeSectionText.substring(altSalIdx, altFunIdx) : employeeSectionText.substring(altSalIdx);
+        Matcher altSalHead = Pattern.compile("(?i)ALTERA[CÇ][AÃ]O\\s+SALARIAL").matcher(employeeSectionText);
+        if (altSalHead.find()) {
+            int altSalIdx = altSalHead.start();
+            Matcher nextHead = Pattern.compile("(?i)(?:ALTERA[CÇ][AÃ]O\\s+DE\\s+FUN[CÇ][AÃ]O|ALTERA[CÇ][AÃ]O\\s+DE\\s+DEPARTAMENTO|F[EÉ]RIAS|AFASTAMENTO)").matcher(employeeSectionText);
+            String altSalSec = (nextHead.find(altSalHead.end())) ? employeeSectionText.substring(altSalIdx, nextHead.start()) : employeeSectionText.substring(altSalIdx);
 
             Pattern salPattern = Pattern.compile("(\\d{2}/\\d{2}/\\d{4})\\s+.*?([0-9]{1,3}(?:\\.[0-9]{3})*,[0-9]{2})");
             Matcher salMatcher = salPattern.matcher(altSalSec);
@@ -667,22 +763,24 @@ public class EmployeePdfImportService {
             }
         }
 
-        // 3.6. Seção ALTERAÇÃO DE FUNÇÃO (buscar função mais recente atualizada)
+        // 3.6. Seção ALTERAÇÃO DE FUNÇÃO / CARGO (case-insensitive, buscar função mais recente atualizada)
         String finalFuncao = funcao;
-        if (employeeSectionText.contains("ALTERAÇÃO DE FUNÇÃO")) {
-            int altFunIdx = employeeSectionText.indexOf("ALTERAÇÃO DE FUNÇÃO");
-            int altDeptIdx = employeeSectionText.indexOf("ALTERAÇÃO DE DEPARTAMENTO");
-            String altFunSec = (altDeptIdx > altFunIdx) ? employeeSectionText.substring(altFunIdx, altDeptIdx) : employeeSectionText.substring(altFunIdx);
+        Matcher altFunHead = Pattern.compile("(?i)(?:ALTERA[CÇ][AÃ][OE]S?\\s+(?:DE\\s+)?(?:FUN[CÇ][AÃ]O|CARGO)|HIST[OÓ]RICO\\s+DE\\s+(?:CARGOS|FUN[CÇ][OÕ]ES))").matcher(employeeSectionText);
+        if (altFunHead.find()) {
+            int altFunIdx = altFunHead.start();
+            Matcher nextAfterFun = Pattern.compile("(?i)(?:ALTERA[CÇ][AÃ][OE]S?\\s+(?:DE\\s+)?(?:DEPARTAMENTO|SETOR|HOR[AÁ]RIO|SALARIAL)|F[EÉ]RIAS|AFASTAMENTO|CONTRIBUI[CÇ][AÃ]O|OBSERVA[CÇ][OÕ]ES|DEPENDENTES)").matcher(employeeSectionText);
+            String altFunSec = (nextAfterFun.find(altFunHead.end())) ? employeeSectionText.substring(altFunIdx, nextAfterFun.start()) : employeeSectionText.substring(altFunIdx);
 
-            Pattern funPattern = Pattern.compile("(?:(\\d{2}/\\d{2}/\\d{4})\\s+([A-Za-zÀ-ÿ\\s]{4,})|([A-Za-zÀ-ÿ\\s]{4,})\\s*(\\d{2}/\\d{2}/\\d{4}))");
+            Pattern funPattern = Pattern.compile("(?:(\\d{2}/\\d{2}/\\d{4})\\s+([A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9\\s./()&-]{2,70})|([A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9\\s./()&-]{2,70})\\s+(\\d{2}/\\d{2}/\\d{4}))");
             Matcher funMatcher = funPattern.matcher(altFunSec);
             LocalDate latestFunDate = null;
             String latestFun = null;
             while (funMatcher.find()) {
                 String dStr = funMatcher.group(1) != null ? funMatcher.group(1) : funMatcher.group(4);
-                String fn = funMatcher.group(2) != null ? funMatcher.group(2).trim() : (funMatcher.group(3) != null ? funMatcher.group(3).trim() : null);
+                String rawFn = funMatcher.group(2) != null ? funMatcher.group(2).trim() : (funMatcher.group(3) != null ? funMatcher.group(3).trim() : null);
+                String fn = sanitizeExtractedRole(rawFn);
                 LocalDate d = parseDate(dStr);
-                if (fn != null && !fn.equalsIgnoreCase("NOVA FUNÇÃO") && !fn.equalsIgnoreCase("MOTIVO") && !fn.equalsIgnoreCase("Data Nova Função")) {
+                if (fn != null && fn.length() > 3) {
                     if (d != null && (latestFunDate == null || d.isAfter(latestFunDate))) {
                         latestFunDate = d;
                         latestFun = fn;
@@ -696,18 +794,27 @@ public class EmployeePdfImportService {
             }
         }
 
+        // 3.7. Fallback por palavras-chave de cargos e pelo CBO da ficha
         if (finalFuncao == null || finalFuncao.isBlank()) {
-            Matcher mProf = Pattern.compile("(?i)(?:Motorista\\s+de\\s+[oô]nibus\\s+rodovi[aá]rio|Motorista\\s+[oô]nibus\\s+urbano|Motorista[^\\n\\r\\d]*|Fiscal[^\\n\\r\\d]*|Cobrador[^\\n\\r\\d]*|Mec[aâ]nico[^\\n\\r\\d]*)").matcher(text);
+            String searchScope = dadosEmpregaticiosSection + "\n" + employeeSectionText;
+            Matcher mProf = Pattern.compile("(?i)\\b(Motorista\\s+de\\s+[oô]nibus\\s+(?:rodovi[aá]rio|urbano)|Motorista\\s+(?:rodovi[aá]rio|urbano|carreteiro|executivo|[A-Za-zÀ-ÿ ]{0,25})|Fiscal\\s*(?:de\\s*(?:Transportes|Tr[aá]fego|Linha))?|Cobrador(?:\\s+de\\s+[oô]nibus)?|Mec[aâ]nico(?:\\s+(?:Diesel|de\\s+Manuten[cç][aã]o|Automotivo|Montador))?|Eletricista(?:\\s+(?:Automotivo|de\\s+Ve[ií]culos))?|Lanterneiro|Funileiro|Pintor(?:\\s+Automotivo)?|Borracheiro|Lubrificador|Lavador(?:\\s+de\\s+Ve[ií]culos)?|Manobrista|Despachante|Encarregado(?:\\s+[A-Za-zÀ-ÿ ]{0,25})?|Supervisor(?:\\s+[A-Za-zÀ-ÿ ]{0,25})?|Gerente(?:\\s+[A-Za-zÀ-ÿ ]{0,25})?|Assistente\\s+Administrativo|Auxiliar\\s+(?:Administrativo|de\\s+Servi[cç]os\\s+Gerais|de\\s+RH|de\\s+Pessoal|Financeiro|de\\s+Manuten[cç][aã]o|de\\s+Almoxarifado)|Almoxarife|Estoquista|Porteiro|Vigilante|Recepcionista|T[eé]cnico\\s+em\\s+Seguran[cç]a\\s+do\\s+Trabalho)\\b").matcher(searchScope);
             if (mProf.find()) {
-                finalFuncao = mProf.group(0).trim();
+                finalFuncao = sanitizeExtractedRole(mProf.group(1));
+            }
+        }
+        if ((finalFuncao == null || finalFuncao.isBlank()) && cbo != null && !cbo.isBlank()) {
+            String fromCbo = resolveRoleNameByCbo(cbo);
+            if (fromCbo != null) {
+                finalFuncao = fromCbo;
             }
         }
 
         if (depto == null || depto.isBlank()) {
-            if (employeeSectionText.contains("ALTERAÇÃO DE DEPARTAMENTO")) {
-                Matcher mDep = Pattern.compile("ALTERAÇÃO DE DEPARTAMENTO.*?\\d{2}/\\d{2}/\\d{4}\\s+([A-Za-zÀ-ÿ\\s]{3,30})", Pattern.DOTALL).matcher(employeeSectionText);
-                if (mDep.find()) {
-                    depto = mDep.group(1).trim();
+            Matcher mDepAlt = Pattern.compile("(?i)ALTERA[CÇ][AÃ]O\\s+DE\\s+DEPARTAMENTO.*?\\d{2}/\\d{2}/\\d{4}\\s+([A-Za-zÀ-ÿ0-9\\s./&-]{2,40})", Pattern.DOTALL).matcher(employeeSectionText);
+            if (mDepAlt.find()) {
+                String candidate = mDepAlt.group(1).trim();
+                if (!isNoiseHeaderToken(candidate)) {
+                    depto = candidate;
                 }
             }
         }
@@ -715,42 +822,40 @@ public class EmployeePdfImportService {
             depto = "GERAL";
         }
 
-        // 4. Localizar funcionário existente no banco de dados por CPF, Matrícula ou Placeholder
+        // 4. Localizar funcionário existente dentro da empresa alvo (isolamento multiempresa)
+        UUID scopedCompanyId = (company != null && company.getId() != null) ? company.getId() : currentTenantCompanyId;
         Employee employee = null;
         boolean isNew = false;
+
         if (cleanCpf != null && !cleanCpf.isBlank()) {
-            if (company != null && company.getId() != null) {
-                employee = employeeRepository.findByCpfAndCompanyId(cleanCpf, company.getId()).orElse(null);
-            }
-            if (employee == null && currentTenantCompanyId != null) {
-                employee = employeeRepository.findByCpfAndCompanyId(cleanCpf, currentTenantCompanyId).orElse(null);
-            }
-            if (employee == null) {
+            if (scopedCompanyId != null) {
+                employee = employeeRepository.findByCpfAndCompanyId(cleanCpf, scopedCompanyId).orElse(null);
+            } else {
                 employee = employeeRepository.findByCpfGlobal(cleanCpf).orElse(null);
-            }
-            if (employee == null) {
-                employee = employeeRepository.findByDocument(cleanCpf).orElse(null);
-            }
-            if (employee == null && cpf != null) {
-                employee = employeeRepository.findByDocument(cpf).orElse(null);
-            }
-            if (employee == null) {
-                employee = employeeRepository.findByCpf(cleanCpf).orElse(null);
+                if (employee == null) {
+                    employee = employeeRepository.findByDocument(cleanCpf).orElse(null);
+                }
+                if (employee == null && cpf != null) {
+                    employee = employeeRepository.findByDocument(cpf).orElse(null);
+                }
+                if (employee == null) {
+                    employee = employeeRepository.findByCpf(cleanCpf).orElse(null);
+                }
             }
         }
 
-        // Busca por Matrícula / Registro
+        List<Employee> scopedEmployees = scopedCompanyId != null
+                ? employeeRepository.findByCompanyId(scopedCompanyId)
+                : employeeRepository.findAll();
+
+        // Busca por Matrícula / Registro dentro da empresa alvo
         if (employee == null && matricula != null && !matricula.isBlank()) {
-            if (company != null && company.getId() != null) {
-                employee = employeeRepository.findByRegistrationNumberAndCompanyId(matricula, company.getId()).orElse(null);
-            }
-            if (employee == null && currentTenantCompanyId != null) {
-                employee = employeeRepository.findByRegistrationNumberAndCompanyId(matricula, currentTenantCompanyId).orElse(null);
+            if (scopedCompanyId != null) {
+                employee = employeeRepository.findByRegistrationNumberAndCompanyId(matricula, scopedCompanyId).orElse(null);
             }
             if (employee == null) {
                 String cleanMat = matricula.replaceFirst("^0+", "");
-                List<Employee> all = employeeRepository.findAll();
-                for (Employee e : all) {
+                for (Employee e : scopedEmployees) {
                     if (e.getRegistrationNumber() != null && e.getRegistrationNumber().replaceFirst("^0+", "").equals(cleanMat)) {
                         employee = e;
                         break;
@@ -759,10 +864,9 @@ public class EmployeePdfImportService {
             }
         }
 
-        // Busca por placeholder no nome contendo este CPF
+        // Busca por placeholder no nome contendo este CPF dentro da empresa alvo
         if (employee == null && cleanCpf != null) {
-            List<Employee> all = employeeRepository.findAll();
-            for (Employee e : all) {
+            for (Employee e : scopedEmployees) {
                 if (e.getName() != null && (e.getName().replaceAll("[^0-9]", "").contains(cleanCpf) || (cpf != null && e.getName().contains(cpf)))) {
                     employee = e;
                     break;
@@ -770,13 +874,16 @@ public class EmployeePdfImportService {
             }
         }
 
-        // Busca por nome exato do funcionário
+        // Busca por nome exato do funcionário dentro da empresa alvo
         if (employee == null && cleanRealName != null && !cleanRealName.startsWith("COLABORADOR")) {
-            List<Employee> all = employeeRepository.findAll();
-            for (Employee e : all) {
-                if (e.getName() != null && e.getName().trim().equalsIgnoreCase(cleanRealName.trim())) {
-                    employee = e;
-                    break;
+            if (scopedCompanyId != null) {
+                employee = employeeRepository.findByNameExactAndCompanyId(cleanRealName.trim(), scopedCompanyId).orElse(null);
+            } else {
+                for (Employee e : scopedEmployees) {
+                    if (e.getName() != null && e.getName().trim().equalsIgnoreCase(cleanRealName.trim())) {
+                        employee = e;
+                        break;
+                    }
                 }
             }
         }
@@ -820,19 +927,23 @@ public class EmployeePdfImportService {
             employee.setMatriculaEsocial(truncate(matriculaEsocial, 50));
         }
 
-        // Datas e Status de Atividade / Demissão
+        // Datas e Status de Atividade / Demissão:
+        // Se possui data de demissão na ficha -> TERMINATED.
+        // Se NÃO possui demissão (com ou sem data de admissão) -> ACTIVE (promove inclusive registros legados INACTIVE/TERMINATED sem demissão).
         if (admissaoStr != null && !admissaoStr.isBlank()) {
             LocalDate dAdm = parseDate(admissaoStr);
             if (dAdm != null) employee.setHireDate(dAdm);
         }
-        if (demissaoStr != null && !demissaoStr.isBlank()) {
-            LocalDate dDem = parseDate(demissaoStr);
-            if (dDem != null) {
-                employee.setTerminationDate(dDem);
-                employee.setDataRescisao(dDem);
-                employee.setStatus(EmploymentStatus.TERMINATED);
-            }
-        } else if (employee.getStatus() == null) {
+        LocalDate dDem = (demissaoStr != null && !demissaoStr.isBlank()) ? parseDate(demissaoStr) : null;
+        if (dDem != null) {
+            employee.setTerminationDate(dDem);
+            employee.setDataRescisao(dDem);
+            employee.setStatus(EmploymentStatus.TERMINATED);
+        } else if (employee.getStatus() == null
+                || employee.getStatus() == EmploymentStatus.INACTIVE
+                || employee.getStatus() == EmploymentStatus.TERMINATED) {
+            employee.setTerminationDate(null);
+            employee.setDataRescisao(null);
             employee.setStatus(EmploymentStatus.ACTIVE);
         }
 
@@ -851,53 +962,19 @@ public class EmployeePdfImportService {
             employee.setCbo(truncate(cbo, 20));
         }
 
-        // Cargo / Posição (incluindo Nova Função)
+        // Cargo / Posição (busca case-insensitive / normalizada e criação segura)
         if (finalFuncao != null && !finalFuncao.isBlank()) {
-            String trimmedCargo = finalFuncao.trim();
-            Optional<Position> optPos = positionRepository.findByName(trimmedCargo);
-            Position position = optPos.orElse(null);
-            if (position == null) {
-                try {
-                    position = new Position();
-                    position.setName(truncate(trimmedCargo, 100));
-                    position.setCbo(cbo != null ? truncate(cbo, 10) : null);
-                    position.setBaseSalary(employee.getSalario() != null ? employee.getSalario() : BigDecimal.ZERO);
-                    position = positionRepository.save(position);
-                    log.info("Cargo cadastrado automaticamente: {}", position.getName());
-                } catch (Exception posEx) {
-                    log.warn("Não foi possível salvar cargo '{}': {}", trimmedCargo, posEx.getMessage());
-                }
-            } else {
-                if (employee.getSalario() != null && (position.getBaseSalary() == null || position.getBaseSalary().compareTo(BigDecimal.ZERO) == 0)) {
-                    position.setBaseSalary(employee.getSalario());
-                    positionRepository.save(position);
-                }
-                if (cbo != null && position.getCbo() == null) {
-                    position.setCbo(truncate(cbo, 10));
-                    positionRepository.save(position);
-                }
-            }
+            Position position = resolveOrCreatePosition(finalFuncao, cbo, employee.getSalario());
             if (position != null) {
                 employee.setPosition(position);
             }
         }
 
-        // Departamento (Depto)
+        // Departamento (Depto / Setor — busca global ignorando tenant_filter por constraint UNIQUE)
         if (depto != null && !depto.isBlank()) {
-            String trimmedDepto = depto.trim();
-            try {
-                List<Department> foundDepts = departmentRepository.findByNameContainingIgnoreCase(trimmedDepto);
-                Department dept = !foundDepts.isEmpty() ? foundDepts.get(0) : null;
-                if (dept == null) {
-                    dept = new Department();
-                    dept.setName(truncate(trimmedDepto, 100));
-                    dept.setIsActive(true);
-                    dept = departmentRepository.save(dept);
-                    log.info("Departamento cadastrado automaticamente: {}", dept.getName());
-                }
+            Department dept = resolveOrCreateDepartment(depto, scopedCompanyId);
+            if (dept != null) {
                 employee.setDepartment(dept);
-            } catch (Exception deptEx) {
-                log.warn("Não foi possível vincular departamento '{}': {}", trimmedDepto, deptEx.getMessage());
             }
         }
 
@@ -927,8 +1004,8 @@ public class EmployeePdfImportService {
         if (nascimentoStr != null && !nascimentoStr.isBlank()) employee.setBirthDate(parseDate(nascimentoStr));
         if (sexo != null && !sexo.isBlank()) employee.setSexo(truncate(sexo, 20));
         if (estadoCivil != null && !estadoCivil.isBlank()) employee.setMaritalStatus(truncate(estadoCivil, 30));
-        if (grauInstrucao != null && !grauInstrucao.isBlank()) employee.setGrauInstrucao(truncate(grauInstrucao, 100));
-        if (nacionalidade != null && !nacionalidade.isBlank()) employee.setNationality(truncate(nacionalidade, 50));
+        if (grauInstrucao != null && !grauInstrucao.isBlank()) employee.setGrauInstrucao(truncate(grauInstrucao, 255));
+        if (nacionalidade != null && !nacionalidade.isBlank()) employee.setNationality(truncate(nacionalidade, 100));
         if (naturalidade != null && !naturalidade.isBlank()) {
             employee.setLocalNascimento(truncate(naturalidade, 100));
             employee.setMunicipioNascimento(truncate(naturalidade, 100));
@@ -954,15 +1031,14 @@ public class EmployeePdfImportService {
         if (ufEmpregado != null && !ufEmpregado.isBlank()) employee.setEnderecoEstado(formatUf(ufEmpregado));
         if (cepEmpregado != null && !cepEmpregado.isBlank()) employee.setEnderecoCep(truncate(cepEmpregado, 10));
 
-        // Trabalho / Horário
+        // Trabalho / Horário / Escala
         if (formaPagamento != null && !formaPagamento.isBlank()) employee.setModoPagamento(truncate(formaPagamento, 50));
-        if (employeeSectionText.contains("08:00") && employeeSectionText.contains("17:00")) {
-            employee.setHorarioTrabalho("08:00 às 17:00");
-        } else if (horasMes != null || horasSemana != null) {
-            String hrText = (horasMes != null ? "Mês: " + horasMes.trim() : "") + (horasSemana != null ? " Sem: " + horasSemana.trim() : "");
-            employee.setHorarioTrabalho(truncate(hrText.trim(), 255));
+        if (horarioStr != null && !horarioStr.isBlank()) {
+            employee.setHorarioTrabalho(truncate(horarioStr, 255));
         }
-        if (employee.getEscalaTrabalho() == null || employee.getEscalaTrabalho().isBlank()) {
+        if (escalaStr != null && !escalaStr.isBlank()) {
+            employee.setEscalaTrabalho(truncate(escalaStr, 100));
+        } else if (employee.getEscalaTrabalho() == null || employee.getEscalaTrabalho().isBlank()) {
             employee.setEscalaTrabalho("6x1");
         }
         if (optanteFgtsStr != null && !optanteFgtsStr.isBlank()) {
@@ -989,16 +1065,20 @@ public class EmployeePdfImportService {
                     String cleanCnh = (cnh != null) ? cnh.trim() : (saved.getCnhNumber() != null ? saved.getCnhNumber().trim() : null);
 
                     Driver driver = null;
-                    if (company != null && company.getId() != null && cleanCpf != null && !cleanCpf.isBlank()) {
-                        driver = driverRepository.findByCleanCpfAndCompanyId(cleanCpf, company.getId()).orElse(null);
+                    if (scopedCompanyId != null && cleanCpf != null && !cleanCpf.isBlank()) {
+                        driver = driverRepository.findByCleanCpfAndCompanyId(cleanCpf, scopedCompanyId).orElse(null);
                     }
-                    if (driver == null && (currentTenantCompanyId == null || superAdmin)) {
+                    if (driver == null && scopedCompanyId == null) {
                         if (cleanCpf != null && !cleanCpf.isBlank()) {
                             driver = driverRepository.findByCpf(cleanCpf).orElse(null);
                         }
                         if (driver == null && cleanCnh != null && !cleanCnh.isBlank()) {
                             driver = driverRepository.findByLicenseNumber(cleanCnh).orElse(null);
                         }
+                    } else if (driver == null && cleanCnh != null && !cleanCnh.isBlank()) {
+                        driver = driverRepository.findByLicenseNumber(cleanCnh)
+                                .filter(d -> d.getCompanyId() == null || scopedCompanyId.equals(d.getCompanyId()))
+                                .orElse(null);
                     }
 
                     if (driver == null) {
@@ -1035,6 +1115,369 @@ public class EmployeePdfImportService {
         if (value == null) return null;
         String trimmed = value.trim();
         return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
+    }
+
+    private List<String> splitPagesIntoEmployeeBlocks(List<String> pageList) {
+        List<String> blocks = new ArrayList<>();
+        Pattern codigoHeaderPattern = Pattern.compile("(?i)(?:C[oó]digo|C[oó]d\\.?)\\s*:\\s*(\\d+)|(\\d{3,8})\\s*C[oó]digo:");
+        Pattern regHeaderPattern = Pattern.compile("(?i)(?:Matr[ií]cula|Mat\\.?|Registro|Chapa)\\s*:\\s*(\\d+)|(\\d{4,10})\\s*(?:Matr[ií]cula|Registro):");
+        Pattern fichaHeaderPattern = Pattern.compile("(?i)(?:FICHA\\s+DE\\s+REGISTRO|REGISTRO\\s+DE\\s+EMPREGADOS?|DADOS\\s+PESSOAIS|DADOS\\s+DO\\s+EMPREGADO|IDENTIFICA[CÇ][AÃ]O\\s+DO\\s+EMPREGADO|CONTRATO\\s+DE\\s+TRABALHO)");
+        Pattern cpfPattern = Pattern.compile("(?<!\\d)(\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2})(?!\\d)");
+
+        String currentKey = null;
+        StringBuilder currentBlock = new StringBuilder();
+
+        for (String pText : pageList) {
+            if (pText == null || pText.isBlank()) continue;
+
+            String pageKey = null;
+            Matcher cm = codigoHeaderPattern.matcher(pText);
+            if (cm.find()) {
+                String val = cm.group(1) != null ? cm.group(1) : cm.group(2);
+                pageKey = "CODE:" + val.replaceFirst("^0+", "");
+            } else {
+                Matcher rm = regHeaderPattern.matcher(pText);
+                if (rm.find()) {
+                    String val = rm.group(1) != null ? rm.group(1) : rm.group(2);
+                    pageKey = "REG:" + val.replaceFirst("^0+", "");
+                } else if (fichaHeaderPattern.matcher(pText).find()) {
+                    int depIdx = pText.toUpperCase().indexOf("DEPENDENTES");
+                    String scope = depIdx > 0 ? pText.substring(0, depIdx) : pText;
+                    Matcher cpfM = cpfPattern.matcher(scope);
+                    if (cpfM.find()) {
+                        pageKey = "CPF:" + cpfM.group(1).replaceAll("[^0-9]", "");
+                    }
+                }
+            }
+
+            if (pageKey != null && currentKey != null && !pageKey.equals(currentKey) && currentBlock.length() > 0) {
+                blocks.add(currentBlock.toString());
+                currentBlock = new StringBuilder();
+            }
+            if (pageKey != null) {
+                currentKey = pageKey;
+            }
+            currentBlock.append(pText).append("\n");
+        }
+        if (currentBlock.length() > 0) {
+            blocks.add(currentBlock.toString());
+        }
+
+        // Caso várias fichas apareçam juntas em um único bloco (ex.: múltiplas fichas na mesma página sem quebra por código)
+        if (blocks.size() == 1) {
+            String single = blocks.get(0);
+            String[] multiSplit = single.split("(?i)(?=FICHA\\s+DE\\s+REGISTRO\\s*(?:DE\\s+EMPREGADO)?)|(?i)(?=^.*?(?:C[oó]digo|C[oó]d\\.?)\\s*:\\s*\\d+\\s+Nome\\s*:)");
+            if (multiSplit.length > 1) {
+                List<String> refined = new ArrayList<>();
+                for (String part : multiSplit) {
+                    if (part != null && (part.toLowerCase().contains("cpf") || part.toLowerCase().contains("empregado") || part.toLowerCase().contains("código"))) {
+                        refined.add(part);
+                    }
+                }
+                if (!refined.isEmpty()) {
+                    return refined;
+                }
+            }
+        }
+        return blocks;
+    }
+
+    private String sliceContractSection(String employeeSectionText) {
+        if (employeeSectionText == null) return "";
+        Matcher headMatcher = Pattern.compile("(?i)(?:DADOS\\s+EMPREGAT[IÍ]CIOS|CONTRATO\\s+DE\\s+TRABALHO|DADOS\\s+(?:DO\\s+)?CONTRATO|DADOS\\s+CONTRATUAIS|V[IÍ]NCULO\\s+EMPREGAT[IÍ]CIO)").matcher(employeeSectionText);
+        if (!headMatcher.find()) {
+            return employeeSectionText;
+        }
+        int startIdx = headMatcher.start();
+        Matcher endMatcher = Pattern.compile("(?i)(?:\\bF[EÉ]RIAS\\b|\\bAFASTAMENTOS?\\b|\\bDEPENDENTES\\b|\\bCONTRIBUI[CÇ][AÃ]O\\s+SINDICAL\\b|\\bFICHA\\s+FAMILIAR\\b)").matcher(employeeSectionText);
+        if (endMatcher.find(headMatcher.end())) {
+            return employeeSectionText.substring(startIdx, endMatcher.start());
+        }
+        return employeeSectionText.substring(startIdx);
+    }
+
+    private String extractAdmissionDateString(String text) {
+        if (text == null) return null;
+        String val = extractValue(text, "(?:Data\\s*(?:de)?\\s*Admiss[aäão]+|Dt\\.?\\s*Admiss[aäão]+|Admiss[aäão]+|Data\\s*Admiss\\.?|In[ií]cio\\s*(?:do)?\\s*Contrato)\\s*[:\\s]*(?:\\r?\\n\\s*)?(\\d{2}/\\d{2}/\\d{4})");
+        if (val != null && !val.startsWith("00/00") && !val.equals("01/01/1900")) {
+            return val;
+        }
+        return null;
+    }
+
+    private String extractTerminationDateString(String text) {
+        if (text == null) return null;
+        String val = extractValue(text, "(?:Data\\s*(?:de)?\\s*(?:Demiss[aäão]+|Rescis[aäão]+|Desligamento)|Dt\\.?\\s*(?:Demiss[aäão]+|Rescis[aäão]+|Desligamento)|Demiss[aäão]+|Rescis[aäão]+|Desligamento|Data\\s*Sa[ií]da|T[eé]rmino\\s*(?:do)?\\s*Contrato)\\s*[:\\s]*(?:\\r?\\n\\s*)?(\\d{2}/\\d{2}/\\d{4})");
+        if (val != null && !val.startsWith("00/00") && !val.equals("01/01/1900")) {
+            return val;
+        }
+        return null;
+    }
+
+    private String extractCboCode(String text) {
+        if (text == null) return null;
+        String raw = extractValue(text, "(?:C\\.B\\.O\\.?|CBO)\\s*(?:N[ºo°]\\.?\\s*)?[:\\s]+(\\d{4}-?\\d{2}|\\d{5,6})");
+        return raw != null ? raw.replaceAll("[^0-9]", "") : null;
+    }
+
+    private String extractRoleByLabels(String text) {
+        if (text == null) return null;
+        // Suporta ":" explícito (mesma linha ou linha seguinte) ou separação tabular por 2+ espaços sem ":"
+        String stopBoundary = "(?=\\s*(?:C\\.B\\.O|CBO|Horas|Depto|Dept\\.|Departamento|Setor|Organograma|Se[cç][aã]o|Lota[cç][aã]o|Data|Dt\\.|Admiss|Demiss|Rescis|Sal[aá]rio|Remunera[cç]|Optante|Forma|Modo|Per[ií]odo|Escala|Hor[aá]rio|Jornada|Turno|Motivo|Sindicato|$))";
+        String labelCore = "(?:Cargo\\s*/\\s*Fun[cç][aäão]+|Cargo\\s*Atual|Cargo|Fun[cç][aäão]+\\s*Atual|Fun[cç][aäão]+\\s*Inicial|Fun[cç][aäão]+|Ocupa[cç][aäão]+|Descri[cç][aã]o\\s*(?:do\\s*Cargo|da\\s*Fun[cç][aã]o))";
+        String inline = extractValue(text, labelCore + "\\s*:\\s*(?:\\r?\\n\\s*)?([^\\n\\r]+?)" + stopBoundary);
+        if (inline == null) {
+            inline = extractValue(text, labelCore + "\\s{2,}([^\\n\\r]+?)" + stopBoundary);
+        }
+        if (inline != null && !isNoiseHeaderToken(inline)) {
+            return inline.trim();
+        }
+        return null;
+    }
+
+    private String extractDepartmentByLabels(String text) {
+        if (text == null) return null;
+        String stopBoundary = "(?=\\s*(?:Cargo|Fun[cç][aäão]+|C\\.B\\.O|CBO|Horas|Hor[aá]rio|Escala|Jornada|Data|Dt\\.|Admiss|Demiss|Rescis|Sal[aá]rio|Remunera[cç]|Forma|Modo|$))";
+        String dept = extractValue(text, "(?:Departamento|Depto|Dept\\.|Setor|Lota[cç][aã]o|Organograma|Se[cç][aã]o|Centro\\s*de\\s*Custo)\\s*:\\s*(?:\\r?\\n\\s*)?([^\\n\\r]+?)" + stopBoundary);
+        if (dept != null) {
+            String trimmed = dept.trim();
+            if (!trimmed.isEmpty() && !isNoiseHeaderToken(trimmed)) {
+                return trimmed;
+            }
+        }
+        return null;
+    }
+
+    private String extractWorkScheduleScale(String contractSection, String fullEmployeeSection) {
+        String stopBoundary = "(?=\\s*(?:Hor[aá]rio|Turno|Carga|Sal[aá]rio|Data|Admiss|Demiss|$))";
+        String labeled = extractValue(contractSection, "(?:Escala\\s*(?:de\\s*Trabalho)?|Regime\\s*(?:de\\s*Trabalho)?|Jornada)\\s*:\\s*(?:\\r?\\n\\s*)?([^\\n\\r]+?)" + stopBoundary);
+        if ((labeled == null || labeled.isBlank()) && fullEmployeeSection != null) {
+            labeled = extractValue(fullEmployeeSection, "(?:Escala\\s*(?:de\\s*Trabalho)?|Regime\\s*(?:de\\s*Trabalho)?)\\s*:\\s*(?:\\r?\\n\\s*)?([^\\n\\r]+?)" + stopBoundary);
+        }
+        if (labeled != null && !labeled.isBlank() && !isNoiseHeaderToken(labeled)) {
+            return labeled.trim();
+        }
+        Matcher scaleRatio = Pattern.compile("(?i)\\b(12\\s*[xX]\\s*36|24\\s*[xX]\\s*48|6\\s*[xX]\\s*1|6\\s*[xX]\\s*2|5\\s*[xX]\\s*2|5\\s*[xX]\\s*1|4\\s*[xX]\\s*2)\\b").matcher(contractSection);
+        if (scaleRatio.find()) {
+            return scaleRatio.group(1).replaceAll("\\s+", "").toLowerCase();
+        }
+        return null;
+    }
+
+    private String extractWorkHours(String contractSection, String fullEmployeeSection, String escalaStr, String horasMes, String horasSemana) {
+        String stopBoundary = "(?=\\s*(?:Escala|Intervalo|Folga|Descanso|Sal[aá]rio|Forma|Modo|Data|Admiss|Demiss|$))";
+        String labeled = extractValue(contractSection, "(?<!Quadro\\sde\\s)(?:Hor[aá]rio\\s*(?:de\\s*Trabalho|Trabalho|Contratual)?|Turno|Carga\\s*Hor[aá]ria)\\s*:\\s*(?:\\r?\\n\\s*)?([^\\n\\r]+?)" + stopBoundary);
+        if ((labeled == null || labeled.isBlank()) && fullEmployeeSection != null) {
+            labeled = extractValue(fullEmployeeSection, "(?<!Quadro\\sde\\s)(?:Hor[aá]rio\\s*(?:de\\s*Trabalho|Trabalho|Contratual)?|Carga\\s*Hor[aá]ria)\\s*:\\s*(?:\\r?\\n\\s*)?([^\\n\\r]+?)" + stopBoundary);
+        }
+        if (labeled != null && !labeled.isBlank() && !isNoiseHeaderToken(labeled) && !labeled.equalsIgnoreCase("de Trabalho")) {
+            return labeled.trim();
+        }
+        // Faixa explícita de horários (ex: 08:00 às 11:48/13:00 às 18:00 ou 07:00 às 16:48)
+        Matcher timeWindow = Pattern.compile("(?i)(\\d{2}:\\d{2}\\s*(?:[àa]s|a|at[eé]|-)\\s*\\d{2}:\\d{2}(?:\\s*[/e,]\\s*\\d{2}:\\d{2}\\s*(?:[àa]s|a|at[eé]|-)\\s*\\d{2}:\\d{2})*)").matcher(contractSection);
+        if (timeWindow.find()) {
+            return timeWindow.group(1).trim();
+        }
+        if (escalaStr != null && escalaStr.matches(".*\\d{2}:\\d{2}.*")) {
+            return escalaStr.trim();
+        }
+        if (fullEmployeeSection != null && fullEmployeeSection.contains("08:00") && fullEmployeeSection.contains("17:00")) {
+            return "08:00 às 17:00";
+        }
+        if (horasMes != null || horasSemana != null) {
+            return ((horasMes != null ? "Mês: " + horasMes.trim() : "") + (horasSemana != null ? " Sem: " + horasSemana.trim() : "")).trim();
+        }
+        return null;
+    }
+
+    private String sanitizeExtractedRole(String raw) {
+        if (raw == null) return null;
+        String cleaned = raw
+                .replaceAll("(?i)\\s+(?:Altera[cç][aã]o\\s+de\\s+Fun[cç][aã]o|Altera[cç][aã]o\\s+de\\s+Cargo|Promo[cç][aã]o|Reclassifica[cç][aã]o|Enquadramento|Mudan[cç]a\\s+de\\s+Fun[cç][aã]o|Diss[ií]dio|M[eé]rito).*$", "")
+                .replaceAll("\\s+\\d{2}/\\d{2}/\\d{4}.*$", "")
+                .replaceAll("\\s{2,}.*$", "")
+                .replaceAll("^[:\\-–—\\s]+|[:\\-–—\\s]+$", "")
+                .trim();
+        if (cleaned.length() < 3 || isNoiseHeaderToken(cleaned)) {
+            return null;
+        }
+        if (cleaned.matches("^[0-9.,:/\\-\\s]+$")) {
+            return null;
+        }
+        return cleaned;
+    }
+
+    private boolean isNoiseHeaderToken(String value) {
+        if (value == null) return true;
+        String norm = value.trim().toLowerCase();
+        return norm.isEmpty()
+                || norm.equals("-")
+                || norm.equals("--")
+                || norm.equals("sim")
+                || norm.equals("não")
+                || norm.equals("nao")
+                || norm.equals("cbo")
+                || norm.equals("motivo")
+                || norm.equals("cargo")
+                || norm.equals("função")
+                || norm.equals("funcao")
+                || norm.equals("nova função")
+                || norm.equals("nova funcao")
+                || norm.equals("data nova função")
+                || norm.equals("data nova funcao")
+                || norm.equals("horas mês")
+                || norm.equals("horas semana")
+                || norm.equals("depto")
+                || norm.equals("departamento")
+                || norm.equals("setor")
+                || norm.equals("optante fgts")
+                || norm.equals("alteração de função")
+                || norm.equals("alteracao de funcao")
+                || norm.equals("dados empregatícios")
+                || norm.equals("contrato de trabalho");
+    }
+
+    private String resolveRoleNameByCbo(String rawCbo) {
+        if (rawCbo == null) return null;
+        String clean = rawCbo.replaceAll("[^0-9]", "");
+        return switch (clean) {
+            case "782405" -> "Motorista de Ônibus Urbano";
+            case "782410" -> "Motorista de Ônibus Rodoviário";
+            case "782310" -> "Motorista de Furgão ou Van";
+            case "782305" -> "Motorista de Caminhão";
+            case "782320" -> "Motorista Operacional de Guincho";
+            case "511215" -> "Fiscal de Transportes Coletivos";
+            case "511220" -> "Cobrador de Transportes Coletivos";
+            case "342310" -> "Despachante de Transportes";
+            case "342305" -> "Encarregado de Tráfego";
+            case "141410", "141605" -> "Gerente de Operações de Transportes";
+            case "351605" -> "Técnico em Segurança do Trabalho";
+            case "411010" -> "Assistente Administrativo";
+            case "411005" -> "Auxiliar de Pessoal / RH";
+            case "413110" -> "Auxiliar Financeiro / Contábil";
+            case "514320" -> "Auxiliar de Serviços Gerais";
+            case "516340" -> "Lavador de Veículos";
+            case "414105" -> "Almoxarife";
+            case "414110" -> "Estoquista";
+            case "914425" -> "Mecânico de Ônibus e Veículos a Diesel";
+            case "914405", "911305" -> "Mecânico de Manutenção";
+            case "914410" -> "Mecânico de Freios";
+            case "914415" -> "Mecânico de Suspensão e Direção";
+            case "914430" -> "Borracheiro";
+            case "951105" -> "Eletricista de Veículos";
+            case "991305" -> "Funileiro / Lanterneiro";
+            case "991310" -> "Pintor de Veículos";
+            case "915305" -> "Lubrificador de Veículos";
+            case "910105" -> "Encarregado de Manutenção Mecânica";
+            case "517330" -> "Vigilante";
+            case "517410" -> "Porteiro";
+            default -> null;
+        };
+    }
+
+    private Position resolveOrCreatePosition(String roleName, String cbo, BigDecimal salary) {
+        String trimmedCargo = truncate(roleName.trim(), 100);
+        if (trimmedCargo == null || trimmedCargo.isBlank()) return null;
+
+        List<Position> ignoreCaseMatches = positionRepository.findAllByNameIgnoreCase(trimmedCargo);
+        Position position = (ignoreCaseMatches != null && !ignoreCaseMatches.isEmpty())
+                ? ignoreCaseMatches.get(0)
+                : positionRepository.findByName(trimmedCargo).orElse(null);
+
+        if (position == null) {
+            String normalizedTarget = normalizeAsciiLower(trimmedCargo);
+            List<Position> allPositions = positionRepository.findAll();
+            if (allPositions != null) {
+                for (Position p : allPositions) {
+                    if (p != null && p.getName() != null && normalizeAsciiLower(p.getName()).equals(normalizedTarget)) {
+                        position = p;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (position == null) {
+            try {
+                Position newPos = new Position();
+                newPos.setName(trimmedCargo);
+                newPos.setCbo(cbo != null ? truncate(cbo, 10) : null);
+                newPos.setBaseSalary(salary != null ? salary : BigDecimal.ZERO);
+                position = positionRepository.save(newPos);
+                log.info("Cargo cadastrado automaticamente: {}", position.getName());
+            } catch (Exception posEx) {
+                List<Position> retry = positionRepository.findAllByNameIgnoreCase(trimmedCargo);
+                if (retry != null && !retry.isEmpty()) {
+                    position = retry.get(0);
+                } else {
+                    log.warn("Não foi possível salvar cargo '{}': {}", trimmedCargo, posEx.getMessage());
+                }
+            }
+        } else {
+            boolean dirty = false;
+            if (salary != null && (position.getBaseSalary() == null || position.getBaseSalary().compareTo(BigDecimal.ZERO) == 0)) {
+                position.setBaseSalary(salary);
+                dirty = true;
+            }
+            if (cbo != null && !cbo.isBlank() && (position.getCbo() == null || position.getCbo().isBlank())) {
+                position.setCbo(truncate(cbo, 10));
+                dirty = true;
+            }
+            if (dirty) {
+                try {
+                    positionRepository.save(position);
+                } catch (Exception ignored) {}
+            }
+        }
+        return position;
+    }
+
+    private Department resolveOrCreateDepartment(String deptName, UUID scopedCompanyId) {
+        String trimmedDepto = truncate(deptName.trim(), 100);
+        if (trimmedDepto == null || trimmedDepto.isBlank()) return null;
+
+        try {
+            Optional<Department> nativeExact = departmentRepository.findByNameIgnoreCaseNative(trimmedDepto);
+            if (nativeExact != null && nativeExact.isPresent()) {
+                return nativeExact.get();
+            }
+
+            List<Department> foundDepts = departmentRepository.findByNameContainingIgnoreCase(trimmedDepto);
+            if (foundDepts != null) {
+                for (Department d : foundDepts) {
+                    if (d != null && d.getName() != null && normalizeAsciiLower(d.getName()).equals(normalizeAsciiLower(trimmedDepto))) {
+                        return d;
+                    }
+                }
+                if (!foundDepts.isEmpty() && trimmedDepto.equalsIgnoreCase("GERAL")) {
+                    return foundDepts.get(0);
+                }
+            }
+
+            Department dept = new Department();
+            dept.setName(trimmedDepto);
+            dept.setIsActive(true);
+            dept.setCreatedAt(java.time.LocalDateTime.now());
+            dept.setCompanyId(scopedCompanyId);
+            Department savedDept = departmentRepository.save(dept);
+            if (savedDept != null) {
+                log.info("Departamento cadastrado automaticamente: {}", savedDept.getName());
+            }
+            return savedDept;
+        } catch (Exception deptEx) {
+            Optional<Department> retry = departmentRepository.findByNameIgnoreCaseNative(trimmedDepto);
+            if (retry != null && retry.isPresent()) {
+                return retry.get();
+            }
+            log.warn("Não foi possível vincular departamento '{}': {}", trimmedDepto, deptEx.getMessage());
+            return null;
+        }
+    }
+
+    private String normalizeAsciiLower(String input) {
+        if (input == null) return "";
+        String decomposed = java.text.Normalizer.normalize(input.trim(), java.text.Normalizer.Form.NFD);
+        return decomposed.replaceAll("\\p{InCombiningDiacriticalMarks}+", "").toLowerCase();
     }
 
     private String formatUf(String ufStr) {

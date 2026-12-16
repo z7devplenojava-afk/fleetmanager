@@ -47,10 +47,24 @@ public class EmployeeController {
 
     @PostMapping(value = "/import-pdf", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Importar Ficha de Registro em PDF", description = "Importa um ou múltiplos funcionários e dados da empresa a partir de PDF da Ficha de Registro de Empregado")
-    public ResponseEntity<Object> importEmployeePdf(@RequestParam("file") MultipartFile file) {
+    public ResponseEntity<Object> importEmployeePdf(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "companyId", required = false) UUID companyId,
+            @RequestParam(value = "targetCnpj", required = false) String targetCnpj,
+            @RequestParam(value = "confirmCnpjMismatch", defaultValue = "false") boolean confirmCnpjMismatch,
+            @RequestHeader(value = "X-Company-Id", required = false) String xCompanyId) {
         try {
-            com.z7design.fleet_manager.service.EmployeePdfImportService.PdfImportResult result = employeePdfImportService.importEmployeeFromPdf(file);
+            UUID targetCompanyId = companyId;
+            if (targetCompanyId == null && (targetCnpj == null || targetCnpj.isBlank()) && xCompanyId != null && !xCompanyId.trim().isEmpty()) {
+                try {
+                    targetCompanyId = UUID.fromString(xCompanyId.trim());
+                } catch (Exception ignored) {}
+            }
+            com.z7design.fleet_manager.service.EmployeePdfImportService.PdfImportResult result =
+                    employeePdfImportService.importEmployeeFromPdf(file, targetCompanyId, targetCnpj, confirmCnpjMismatch);
             return ResponseEntity.ok(result);
+        } catch (org.springframework.security.access.AccessDeniedException ade) {
+            return ResponseEntity.status(403).body(java.util.Map.of("error", ade.getMessage()));
         } catch (Exception e) {
             System.err.println("Erro ao importar PDF de funcionário: " + e.getMessage());
             e.printStackTrace();
@@ -360,10 +374,23 @@ public class EmployeeController {
                     simple.put("status", emp.getStatus() != null ? emp.getStatus().name() : null);
                     simple.put("registrationNumber", emp.getRegistrationNumber());
                     simple.put("hireDate", emp.getHireDate());
+                    simple.put("terminationDate", emp.getTerminationDate() != null ? emp.getTerminationDate() : emp.getDataRescisao());
                     simple.put("birthDate", emp.getBirthDate());
                     simple.put("createdAt", emp.getCreatedAt());
                     simple.put("updatedAt", emp.getUpdatedAt());
                     simple.put("cbo", emp.getCbo());
+                    if (emp.getHorarioTrabalho() != null) {
+                        simple.put("horarioTrabalho", emp.getHorarioTrabalho());
+                    }
+                    if (emp.getEscalaTrabalho() != null) {
+                        simple.put("escalaTrabalho", emp.getEscalaTrabalho());
+                    }
+                    if (emp.getDiasTrabalho() != null) {
+                        simple.put("diasTrabalho", emp.getDiasTrabalho());
+                    }
+                    if (emp.getDepartment() != null) {
+                        simple.put("department", java.util.Map.of("id", emp.getDepartment().getId(), "name", emp.getDepartment().getName()));
+                    }
                     if (emp.getCompanyId() != null) {
                         simple.put("companyId", emp.getCompanyId());
                     }
@@ -591,6 +618,14 @@ public class EmployeeController {
                     if (row.length > 29 && row[29] != null) {
                         employee.put("sexo", row[29]);
                         employee.put("gender", row[29]);
+                    }
+
+                    // Escala de Trabalho e Dias de Trabalho (index 35 e 36)
+                    if (row.length > 35 && row[35] != null) {
+                        employee.put("escalaTrabalho", row[35]);
+                    }
+                    if (row.length > 36 && row[36] != null) {
+                        employee.put("diasTrabalho", row[36]);
                     }
                     
                     employees.add(employee);
@@ -997,6 +1032,8 @@ public class EmployeeController {
     public ResponseEntity<Map<String, Object>> importEmployeesFromExcel(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "companyId", required = false) UUID companyId,
+            @RequestParam(value = "targetCnpj", required = false) String targetCnpj,
+            @RequestParam(value = "confirmCnpjMismatch", defaultValue = "false") boolean confirmCnpjMismatch,
             @RequestHeader(value = "X-Company-Id", required = false) String xCompanyId) {
         try {
             System.out.println("ðŸ“¥ EmployeeController.importEmployeesFromExcel - Arquivo recebido: " + file.getOriginalFilename());
@@ -1008,17 +1045,17 @@ public class EmployeeController {
                 return ResponseEntity.badRequest().body(response);
             }
             
-            // Processar importaÃ§Ã£o
-            // Resolver targetCompanyId se fornecido via header ou param
+            // Resolver targetCompanyId se fornecido via header ou param (quando CNPJ explícito não foi passado)
             UUID targetCompanyId = companyId;
-            if (targetCompanyId == null && xCompanyId != null && !xCompanyId.trim().isEmpty()) {
+            if (targetCompanyId == null && (targetCnpj == null || targetCnpj.isBlank()) && xCompanyId != null && !xCompanyId.trim().isEmpty()) {
                 try {
                     targetCompanyId = UUID.fromString(xCompanyId.trim());
                 } catch (Exception ignored) {}
             }
             
             // Processar importação
-            EmployeeExcelImportService.ImportResult result = employeeExcelImportService.importEmployees(file, targetCompanyId);
+            EmployeeExcelImportService.ImportResult result = employeeExcelImportService.importEmployees(
+                    file, targetCompanyId, targetCnpj, confirmCnpjMismatch);
             
             Map<String, Object> response = new HashMap<>();
             response.put("success", result.isSuccess());
@@ -1026,16 +1063,30 @@ public class EmployeeController {
             response.put("updated", result.getUpdated());
             response.put("errors", result.getErrors());
             response.put("warnings", result.getWarnings());
-            response.put("message", result.getSummary());
+            response.put("requiresCnpjConfirmation", result.isRequiresCnpjConfirmation());
+            response.put("targetCompanyId", result.getTargetCompanyId());
+            response.put("targetCompanyName", result.getTargetCompanyName());
+            response.put("targetCompanyCnpj", result.getTargetCompanyCnpj());
+            response.put("detectedCnpjs", result.getDetectedCnpjs());
+            response.put("pendingRecordsCount", result.getPendingRecordsCount());
+            response.put("message", result.isRequiresCnpjConfirmation()
+                    ? String.join(" ", result.getWarnings())
+                    : result.getSummary());
             
             System.out.println("âœ… EmployeeController.importEmployeesFromExcel - ImportaÃ§Ã£o concluÃ­da: " + result.getSummary());
             
-            if (result.isSuccess()) {
+            if (result.isRequiresCnpjConfirmation() || result.isSuccess()) {
                 return ResponseEntity.ok(response);
             } else {
                 return ResponseEntity.badRequest().body(response);
             }
             
+        } catch (org.springframework.security.access.AccessDeniedException ade) {
+            Map<String, Object> errorResponse = new HashMap<>();
+            errorResponse.put("success", false);
+            errorResponse.put("message", ade.getMessage());
+            errorResponse.put("errors", List.of(ade.getMessage()));
+            return ResponseEntity.status(403).body(errorResponse);
         } catch (Exception e) {
             System.err.println("âŒ EmployeeController.importEmployeesFromExcel - Erro: " + e.getMessage());
             e.printStackTrace();

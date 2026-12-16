@@ -141,11 +141,11 @@ public class Employee implements TenantAware {
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate cnhExpirationDate;
 
-    @Column(name = "cnh_category", length = 5)
+    @Column(name = "cnh_category", length = 10)
     private String cnhCategory;
 
     // CTPS - ctps jÃ¡ existe (V256), adicionar apenas campos complementares
-    @Column(name = "ctps_series", length = 10)
+    @Column(name = "ctps_series", length = 20)
     private String ctpsSeries;
 
     @Column(name = "ctps_issue_date")
@@ -180,7 +180,7 @@ public class Employee implements TenantAware {
     @Column(name = "marital_status")
     private String maritalStatus;
 
-    @Column(name = "nationality", length = 50)
+    @Column(name = "nationality", length = 100)
     private String nationality;
 
     // @Column(name = "photo_url")
@@ -243,7 +243,7 @@ public class Employee implements TenantAware {
     // private Boolean possuiWhatsapp;
 
     // Campos adicionais para admissÃ£o completa
-    @Column(name = "titulo_eleitor", length = 20)
+    @Column(name = "titulo_eleitor", length = 30)
     private String tituloEleitor;
 
     // @Column(name = "carteira_identidade")
@@ -371,13 +371,13 @@ public class Employee implements TenantAware {
     private LocalDate fgtsDataRetratacao;
 
     // Empresa (dados bÃ¡sicos)
-    @Column(name = "empresa_nome", length = 100)
+    @Column(name = "empresa_nome", length = 255)
     private String empresaNome;
 
     @Column(name = "empresa_endereco", length = 255)
     private String empresaEndereco;
 
-    @Column(name = "empresa_cnpj", length = 20)
+    @Column(name = "empresa_cnpj", length = 30)
     private String empresaCnpj;
 
     @Column(name = "visto_fiscalizacao", columnDefinition = "TEXT")
@@ -402,7 +402,7 @@ public class Employee implements TenantAware {
     @Column(name = "sexo", length = 20)
     private String sexo; // MASCULINO, FEMININO, OUTRO
 
-    @Column(name = "grau_instrucao", length = 50)
+    @Column(name = "grau_instrucao", length = 255)
     private String grauInstrucao;
 
     @Column(name = "matricula_esocial", length = 50)

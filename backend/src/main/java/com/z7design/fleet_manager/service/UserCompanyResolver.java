@@ -290,4 +290,110 @@ public class UserCompanyResolver {
                 .or(() -> userRepository.findByEmail(username))
                 .orElse(null);
     }
+
+    /**
+     * Normaliza um CNPJ/CPF para apenas dígitos numéricos.
+     */
+    public static String normalizeCnpjDigits(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("[^0-9]", "");
+    }
+
+    /**
+     * Retorna todos os CNPJs distintos encontrados no arquivo que divergem do CNPJ cadastrado
+     * na empresa de destino.
+     */
+    public static java.util.List<String> findCnpjMismatches(Company targetCompany, java.util.Collection<String> detectedFileCnpjs) {
+        if (targetCompany == null || detectedFileCnpjs == null || detectedFileCnpjs.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        String targetDigits = normalizeCnpjDigits(targetCompany.getCnpj());
+        java.util.List<String> mismatches = new java.util.ArrayList<>();
+        java.util.Set<String> seenDigits = new java.util.LinkedHashSet<>();
+
+        for (String raw : detectedFileCnpjs) {
+            if (raw == null || raw.isBlank()) continue;
+            String d = normalizeCnpjDigits(raw);
+            if (d.length() < 11) continue;
+            if (!d.equals(targetDigits) && seenDigits.add(d)) {
+                mismatches.add(raw.trim());
+            }
+        }
+        return mismatches;
+    }
+
+    /**
+     * Resolve a empresa autorizada de destino para importação de funcionários,
+     * respeitando rigorosamente o isolamento multiempresa:
+     * - SUPER_ADMIN / FLEX_ADMIN pode escolher qualquer empresa por ID ou informar qualquer CNPJ cadastrado.
+     * - Usuário vinculado a uma ou mais empresas só pode importar para empresa/CNPJ às quais pertence.
+     */
+    public Optional<Company> resolveAuthorizedTargetCompanyForImport(UUID targetCompanyId, String targetCnpj) {
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        User currentUser = null;
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            currentUser = resolveUser(auth.getName());
+        }
+
+        boolean globalAdmin = isGlobalAdmin(currentUser);
+        UUID tenantCompanyId = com.z7design.fleet_manager.tenant.TenantContext.getCurrentTenant();
+        java.util.List<Company> authorizedCompanies = currentUser != null
+                ? resolveUserCompanies(currentUser)
+                : java.util.Collections.emptyList();
+
+        java.util.Set<UUID> authorizedIds = new java.util.LinkedHashSet<>();
+        for (Company c : authorizedCompanies) {
+            if (c != null && c.getId() != null) authorizedIds.add(c.getId());
+        }
+        if (tenantCompanyId != null) {
+            if (globalAdmin || authorizedIds.isEmpty() || authorizedIds.contains(tenantCompanyId)) {
+                authorizedIds.add(tenantCompanyId);
+            }
+        }
+
+        if (targetCompanyId != null) {
+            Company target = companyRepository.findById(targetCompanyId)
+                    .orElseThrow(() -> new IllegalArgumentException("Empresa de destino não encontrada."));
+            if (!globalAdmin && !authorizedIds.contains(target.getId())) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Você não possui permissão para importar funcionários para outra empresa.");
+            }
+            return Optional.of(target);
+        }
+
+        String cnpjDigits = normalizeCnpjDigits(targetCnpj);
+        if (!cnpjDigits.isEmpty()) {
+            if (cnpjDigits.length() < 11) {
+                throw new IllegalArgumentException("O CNPJ informado para importação é inválido.");
+            }
+            if (globalAdmin) {
+                java.util.List<Company> matches = companyRepository.findByNormalizedCnpj(cnpjDigits);
+                if (!matches.isEmpty()) {
+                    return Optional.of(matches.get(0));
+                }
+                for (Company c : companyRepository.findAll()) {
+                    if (normalizeCnpjDigits(c.getCnpj()).equals(cnpjDigits)) {
+                        return Optional.of(c);
+                    }
+                }
+                throw new IllegalArgumentException("Nenhuma empresa cadastrada encontrada com o CNPJ: " + targetCnpj);
+            } else {
+                for (Company c : authorizedCompanies) {
+                    if (normalizeCnpjDigits(c.getCnpj()).equals(cnpjDigits)) {
+                        return Optional.of(c);
+                    }
+                }
+                if (tenantCompanyId != null) {
+                    Optional<Company> active = companyRepository.findById(tenantCompanyId);
+                    if (active.isPresent() && normalizeCnpjDigits(active.get().getCnpj()).equals(cnpjDigits)) {
+                        return active;
+                    }
+                }
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "O CNPJ informado não corresponde às empresas vinculadas ao seu usuário.");
+            }
+        }
+
+        return resolveCurrentCompany();
+    }
 }

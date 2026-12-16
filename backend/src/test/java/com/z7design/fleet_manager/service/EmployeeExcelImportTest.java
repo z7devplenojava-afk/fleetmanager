@@ -100,8 +100,6 @@ class EmployeeExcelImportTest {
 
         when(employeeRepository.findByCpfAndCompanyId(eq("12345678900"), eq(companyId)))
                 .thenReturn(Optional.empty());
-        when(employeeRepository.findByCpf(eq("12345678900")))
-                .thenReturn(Optional.empty());
         when(employeeRepository.findByNameExactAndCompanyId(eq("Carlos Eduardo Silva"), eq(companyId)))
                 .thenReturn(Optional.empty());
 

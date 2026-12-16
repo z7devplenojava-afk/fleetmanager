@@ -160,11 +160,20 @@ public class EmployeeExcelImportService {
 
     @Transactional
     public ImportResult importEmployees(MultipartFile file) {
-        return importEmployees(file, null);
+        return importEmployees(file, null, null, false);
     }
 
     @Transactional
     public ImportResult importEmployees(MultipartFile file, UUID explicitCompanyId) {
+        return importEmployees(file, explicitCompanyId, null, false);
+    }
+
+    @Transactional
+    public ImportResult importEmployees(
+            MultipartFile file,
+            UUID explicitCompanyId,
+            String explicitCnpj,
+            boolean confirmCnpjMismatch) {
         log.info("📥 Iniciando importação de funcionários do Excel: {}", file.getOriginalFilename());
 
         ImportResult result = new ImportResult();
@@ -180,6 +189,18 @@ public class EmployeeExcelImportService {
                     !file.getOriginalFilename().endsWith(".xls")) {
                 result.addError("Apenas arquivos Excel (.xlsx ou .xls) são aceitos");
                 return result;
+            }
+
+            // Resolver empresa autorizada pelo ID, CNPJ digitado ou contexto atual
+            Optional<Company> currentTenantCompany = Optional.empty();
+            if (explicitCompanyId != null || (explicitCnpj != null && !explicitCnpj.isBlank())) {
+                currentTenantCompany = userCompanyResolver.resolveAuthorizedTargetCompanyForImport(explicitCompanyId, explicitCnpj);
+                if (currentTenantCompany.isPresent()) {
+                    log.info("📋 Empresa de destino resolvida/autorizada: {} (ID: {})",
+                            currentTenantCompany.get().getName(), currentTenantCompany.get().getId());
+                }
+            } else {
+                currentTenantCompany = userCompanyResolver.resolveCurrentCompany();
             }
 
             // Ler planilha
@@ -235,94 +256,88 @@ public class EmployeeExcelImportService {
                 }
             }
 
-            // Validar se encontrou CNPJ da empresa ou se deve usar a empresa do usuário logado / explicitamente informada
-            Optional<Company> currentTenantCompany = Optional.empty();
-            if (explicitCompanyId != null) {
-                currentTenantCompany = companyRepository.findById(explicitCompanyId);
-                if (currentTenantCompany.isPresent()) {
-                    log.info("📋 Empresa informada explicitamente: {} (ID: {})", 
-                            currentTenantCompany.get().getName(), explicitCompanyId);
+            // Pré-escanear todos os CNPJs presentes na planilha e contar linhas válidas antes de gravar no banco
+            fixedCompanyCnpj = findCompanyCnpjInSheet(sheet, headerRowIndex);
+            Set<String> detectedFileCnpjs = new LinkedHashSet<>();
+            if (fixedCompanyCnpj != null && !fixedCompanyCnpj.isBlank()) {
+                detectedFileCnpjs.add(fixedCompanyCnpj);
+            }
+            int nonEmptyDataRows = 0;
+            int totalRowsScan = sheet.getPhysicalNumberOfRows();
+            for (int rIdx = headerRowIndex + 1; rIdx < totalRowsScan; rIdx++) {
+                Row r = sheet.getRow(rIdx);
+                if (r == null || isRowEmpty(r)) continue;
+                nonEmptyDataRows++;
+                if (companyCnpjColumnIndex != -1) {
+                    String rowCnpjVal = getCellValueAsString(r.getCell(companyCnpjColumnIndex));
+                    if (rowCnpjVal != null && !rowCnpjVal.isBlank() && extractDigits(rowCnpjVal).length() >= 11) {
+                        detectedFileCnpjs.add(rowCnpjVal.trim());
+                    }
                 }
             }
-            if (currentTenantCompany.isEmpty()) {
-                currentTenantCompany = userCompanyResolver.resolveCurrentCompany();
-            }
-            Company company = null;
 
-            if (companyCnpjColumnIndex == -1) {
-                fixedCompanyCnpj = findCompanyCnpjInSheet(sheet, headerRowIndex);
-                if (fixedCompanyCnpj != null && !fixedCompanyCnpj.isEmpty()) {
-                    log.info("📋 CNPJ da empresa encontrado no cabeçalho: {}", fixedCompanyCnpj);
-                } else if (currentTenantCompany.isPresent()) {
-                    company = currentTenantCompany.get();
-                    log.info("📋 Utilizando empresa do usuário logado: {} (ID: {}, Sigla: {})",
-                            company.getName(), company.getId(), company.getSigla());
-                } else {
-                    result.addError(
-                            "Coluna 'CNPJ Empresa' não encontrada na planilha. É necessário uma coluna contendo o CNPJ da empresa ou estar autenticado em uma empresa.");
+            Company company = currentTenantCompany.orElse(null);
+
+            if (company != null && !confirmCnpjMismatch && !detectedFileCnpjs.isEmpty()) {
+                List<String> mismatches = UserCompanyResolver.findCnpjMismatches(company, detectedFileCnpjs);
+                if (!mismatches.isEmpty()) {
                     workbook.close();
+                    result.setRequiresCnpjConfirmation(true);
+                    result.setTargetCompanyId(company.getId().toString());
+                    result.setTargetCompanyName(company.getName());
+                    result.setTargetCompanyCnpj(company.getCnpj());
+                    result.setDetectedCnpjs(mismatches);
+                    result.setPendingRecordsCount(nonEmptyDataRows);
+                    result.addWarning(String.format(
+                            "O CNPJ encontrado na planilha (%s) é diferente do CNPJ cadastrado para %s (%s). Confirme para importar na base selecionada.",
+                            String.join(", ", mismatches),
+                            company.getName(),
+                            company.getCnpj() != null && !company.getCnpj().isBlank() ? company.getCnpj() : "sem CNPJ cadastrado"));
                     return result;
                 }
             }
 
-            // Buscar empresa do primeiro registro (caso não tenha sido resolvida pelo tenant)
             if (company == null) {
+                if (companyCnpjColumnIndex == -1 && (fixedCompanyCnpj == null || fixedCompanyCnpj.isEmpty())) {
+                    result.addError(
+                            "Coluna 'CNPJ Empresa' não encontrada na planilha. É necessário selecionar a empresa de destino ou informar uma coluna com o CNPJ da empresa.");
+                    workbook.close();
+                    return result;
+                }
                 Row firstDataRow = sheet.getRow(headerRowIndex + 1);
                 if (firstDataRow == null) {
                     result.addError("Nenhum dado encontrado na planilha");
                     workbook.close();
                     return result;
                 }
-
-                String companyCnpj;
-                if (fixedCompanyCnpj != null) {
-                    companyCnpj = fixedCompanyCnpj;
-                } else {
-                    Cell cnpjCell = firstDataRow.getCell(companyCnpjColumnIndex);
-                    companyCnpj = getCellValueAsString(cnpjCell);
-                }
-
+                String companyCnpj = (fixedCompanyCnpj != null && !fixedCompanyCnpj.isBlank())
+                        ? fixedCompanyCnpj
+                        : getCellValueAsString(firstDataRow.getCell(companyCnpjColumnIndex));
                 if (companyCnpj == null || companyCnpj.trim().isEmpty()) {
-                    if (currentTenantCompany.isPresent()) {
-                        company = currentTenantCompany.get();
-                        log.info("📋 CNPJ não preenchido na linha, utilizando empresa do usuário: {} ({})",
-                                company.getName(), company.getId());
-                    } else {
-                        result.addError("CNPJ da empresa não encontrado na primeira linha de dados");
-                        workbook.close();
-                        return result;
-                    }
-                } else {
-                    // Normalizar CNPJ (remover caracteres não numéricos)
-                    String normalizedCnpj = companyCnpj.replaceAll("[^0-9]", "");
-                    log.info("🔎 Buscando empresa com CNPJ normalizado: {}", normalizedCnpj);
-
-                    // Buscar empresa no banco
-                    List<Company> companies = companyRepository.findByNormalizedCnpj(normalizedCnpj);
-                    if (companies.isEmpty()) {
-                        if (currentTenantCompany.isPresent()) {
-                            company = currentTenantCompany.get();
-                            log.warn("⚠️ Empresa não encontrada pelo CNPJ da planilha, usando empresa do usuário logado: {} ({})",
-                                    company.getName(), company.getId());
-                        } else {
-                            log.error("❌ Empresa não encontrada. CNPJ Original: '{}', CNPJ Normalizado: '{}'", companyCnpj,
-                                    normalizedCnpj);
-                            result.addError("Empresa não encontrada no banco de dados com o CNPJ: " + companyCnpj +
-                                    " (Normalizado: " + normalizedCnpj
-                                    + "). Certifique-se de que a empresa está cadastrada no sistema antes de importar.");
-                            workbook.close();
-                            return result;
-                        }
-                    } else {
-                        company = companies.get(0);
-                    }
+                    result.addError("CNPJ da empresa não encontrado na primeira linha de dados");
+                    workbook.close();
+                    return result;
                 }
+                String normalizedCnpjLookup = companyCnpj.replaceAll("[^0-9]", "");
+                List<Company> companies = companyRepository.findByNormalizedCnpj(normalizedCnpjLookup);
+                if (companies.isEmpty()) {
+                    result.addError("Empresa não encontrada no banco de dados com o CNPJ: " + companyCnpj +
+                            " (Normalizado: " + normalizedCnpjLookup + ").");
+                    workbook.close();
+                    return result;
+                }
+                company = companies.get(0);
             }
 
             log.info("✅ Empresa selecionada para importação: {} (ID: {}, Sigla: {})",
                     company.getName(), company.getId(), company.getSigla());
 
-            String normalizedCnpj = (company.getCnpj() != null) ? company.getCnpj().replaceAll("[^0-9]", "") : "";
+            UUID previousTenant = com.z7design.fleet_manager.tenant.TenantContext.getCurrentTenant();
+            if (company.getId() != null) {
+                com.z7design.fleet_manager.tenant.TenantContext.setCurrentTenant(company.getId());
+            }
+
+            try {
 
             // Processar linhas de dados
             int totalRows = sheet.getPhysicalNumberOfRows();
@@ -338,20 +353,7 @@ public class EmployeeExcelImportService {
                     if (isRowEmpty(row))
                         continue;
 
-                    // Validar se o CNPJ da empresa é o mesmo (quando existe coluna de CNPJ)
-                    if (companyCnpjColumnIndex != -1) {
-                        Cell rowCnpjCell = row.getCell(companyCnpjColumnIndex);
-                        String rowCnpj = getCellValueAsString(rowCnpjCell);
-                        String rowNormalizedCnpj = rowCnpj != null ? rowCnpj.replaceAll("[^0-9]", "") : "";
-
-                        if (!rowNormalizedCnpj.equals(normalizedCnpj)) {
-                            result.addWarning("Linha " + (rowIndex + 1) +
-                                    ": CNPJ diferente do esperado. Ignorando linha.");
-                            continue;
-                        }
-                    }
-
-                    // Criar DTO do funcionário a partir da linha
+                    // Criar DTO do funcionário a partir da linha vinculado estritamente à empresa selecionada
                     EmployeeDTO employeeDTO = createEmployeeDTOFromRow(row, columnIndexMap, company);
 
                     // Validar campos obrigatórios
@@ -360,22 +362,20 @@ public class EmployeeExcelImportService {
                         continue;
                     }
 
-                    // Busca multi-tenant: CPF + empresa, ou fallback global CPF, ou Email, ou Nome + empresa
+                    // Busca estritamente escopada pela empresa selecionada (isolamento multiempresa)
                     Optional<Employee> existingEmployee = Optional.empty();
+                    UUID targetCompId = company.getId();
                     if (employeeDTO.getCpf() != null && !employeeDTO.getCpf().isBlank()) {
                         String normalizedCpf = employeeDTO.getCpf().replaceAll("[^0-9]", "");
-                        existingEmployee = employeeRepository.findByCpfAndCompanyId(normalizedCpf, company.getId());
-                        if (existingEmployee.isEmpty()) {
-                            // fallback global (sem filtro de empresa) para evitar duplicata cross-tenant
-                            existingEmployee = employeeRepository.findByCpfGlobal(normalizedCpf);
-                        }
+                        existingEmployee = employeeRepository.findByCpfAndCompanyId(normalizedCpf, targetCompId);
                     }
                     if (existingEmployee.isEmpty() && employeeDTO.getEmail() != null && !employeeDTO.getEmail().isBlank()) {
-                        existingEmployee = employeeRepository.findByEmail(employeeDTO.getEmail().trim());
+                        existingEmployee = employeeRepository.findByEmail(employeeDTO.getEmail().trim())
+                                .filter(e -> targetCompId == null || targetCompId.equals(e.getCompanyId()));
                     }
                     if (existingEmployee.isEmpty() && employeeDTO.getName() != null && !employeeDTO.getName().isBlank()) {
                         existingEmployee = employeeRepository.findByNameExactAndCompanyId(
-                                employeeDTO.getName().trim(), company.getId());
+                                employeeDTO.getName().trim(), targetCompId);
                     }
 
                     if (existingEmployee.isPresent()) {
@@ -394,12 +394,21 @@ public class EmployeeExcelImportService {
                     result.addError("Linha " + (rowIndex + 1) + ": " + e.getMessage());
                 }
             }
+            } finally {
+                if (previousTenant != null) {
+                    com.z7design.fleet_manager.tenant.TenantContext.setCurrentTenant(previousTenant);
+                } else {
+                    com.z7design.fleet_manager.tenant.TenantContext.clear();
+                }
+            }
 
             workbook.close();
 
             log.info("âœ… ImportaÃ§Ã£o concluÃ­da: {} criados, {} atualizados, {} erros",
                     result.getCreated(), result.getUpdated(), result.getErrors().size());
 
+        } catch (org.springframework.security.access.AccessDeniedException ade) {
+            throw ade;
         } catch (IOException e) {
             log.error("âŒ Erro ao ler arquivo Excel: {}", e.getMessage(), e);
             result.addError("Erro ao ler arquivo: " + e.getMessage());
@@ -901,6 +910,60 @@ public class EmployeeExcelImportService {
         private int updated = 0;
         private List<String> errors = new ArrayList<>();
         private List<String> warnings = new ArrayList<>();
+        private boolean requiresCnpjConfirmation = false;
+        private String targetCompanyId;
+        private String targetCompanyName;
+        private String targetCompanyCnpj;
+        private List<String> detectedCnpjs = new ArrayList<>();
+        private int pendingRecordsCount = 0;
+
+        public boolean isRequiresCnpjConfirmation() {
+            return requiresCnpjConfirmation;
+        }
+
+        public void setRequiresCnpjConfirmation(boolean requiresCnpjConfirmation) {
+            this.requiresCnpjConfirmation = requiresCnpjConfirmation;
+        }
+
+        public String getTargetCompanyId() {
+            return targetCompanyId;
+        }
+
+        public void setTargetCompanyId(String targetCompanyId) {
+            this.targetCompanyId = targetCompanyId;
+        }
+
+        public String getTargetCompanyName() {
+            return targetCompanyName;
+        }
+
+        public void setTargetCompanyName(String targetCompanyName) {
+            this.targetCompanyName = targetCompanyName;
+        }
+
+        public String getTargetCompanyCnpj() {
+            return targetCompanyCnpj;
+        }
+
+        public void setTargetCompanyCnpj(String targetCompanyCnpj) {
+            this.targetCompanyCnpj = targetCompanyCnpj;
+        }
+
+        public List<String> getDetectedCnpjs() {
+            return detectedCnpjs;
+        }
+
+        public void setDetectedCnpjs(List<String> detectedCnpjs) {
+            this.detectedCnpjs = detectedCnpjs;
+        }
+
+        public int getPendingRecordsCount() {
+            return pendingRecordsCount;
+        }
+
+        public void setPendingRecordsCount(int pendingRecordsCount) {
+            this.pendingRecordsCount = pendingRecordsCount;
+        }
 
         public void incrementCreated() {
             created++;

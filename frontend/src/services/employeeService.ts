@@ -85,6 +85,49 @@ export interface SimpleEmployee {
   document?: string;
 }
 
+export interface PdfImportResult {
+  totalProcessed: number;
+  createdCount: number;
+  updatedCount: number;
+  employees: Array<{
+    employeeId?: string;
+    employeeName: string;
+    cpf?: string;
+    companyName?: string;
+    companyCnpj?: string;
+    isNew: boolean;
+  }>;
+  errors: string[];
+  message?: string;
+  requiresCnpjConfirmation?: boolean;
+  targetCompanyId?: string;
+  targetCompanyName?: string;
+  targetCompanyCnpj?: string;
+  detectedCnpjs?: string[];
+  pendingRecordsCount?: number;
+}
+
+export interface ExcelImportResult {
+  success: boolean;
+  created: number;
+  updated: number;
+  errors: string[];
+  warnings: string[];
+  message: string;
+  requiresCnpjConfirmation?: boolean;
+  targetCompanyId?: string;
+  targetCompanyName?: string;
+  targetCompanyCnpj?: string;
+  detectedCnpjs?: string[];
+  pendingRecordsCount?: number;
+}
+
+export interface EmployeeImportOptions {
+  companyId?: string;
+  targetCnpj?: string;
+  confirmCnpjMismatch?: boolean;
+}
+
 // Cache de alta performance e deduplicação de requisições em voo (escopado por empresa/usuário)
 let employeesCache: { data: Employee[]; timestamp: number; scopeKey: string } | null = null;
 let employeesInFlight: { promise: Promise<Employee[]>; scopeKey: string } | null = null;
@@ -470,51 +513,91 @@ export const employeeService = {
   /**
    * Importar funcionários de planilha Excel
    */
-  async importEmployeesFromExcel(file: File, companyId?: string): Promise<{
-    success: boolean;
-    created: number;
-    updated: number;
-    errors: string[];
-    warnings: string[];
-    message: string;
-  }> {
+  async importEmployeesFromExcel(
+    file: File,
+    companyIdOrOptions?: string | EmployeeImportOptions
+  ): Promise<ExcelImportResult> {
     try {
+      const opts: EmployeeImportOptions =
+        typeof companyIdOrOptions === 'string'
+          ? { companyId: companyIdOrOptions }
+          : companyIdOrOptions || {};
+
       const formData = new FormData();
       formData.append('file', file);
-      if (companyId) {
-        formData.append('companyId', companyId);
+      if (opts.companyId) {
+        formData.append('companyId', opts.companyId);
+      }
+      if (opts.targetCnpj) {
+        formData.append('targetCnpj', opts.targetCnpj);
+      }
+      if (opts.confirmCnpjMismatch) {
+        formData.append('confirmCnpjMismatch', 'true');
       }
 
-      const url = companyId 
-        ? `/api/employees/import/excel?companyId=${encodeURIComponent(companyId)}`
-        : '/api/employees/import/excel';
+      const params = new URLSearchParams();
+      if (opts.companyId) params.set('companyId', opts.companyId);
+      if (opts.targetCnpj) params.set('targetCnpj', opts.targetCnpj);
+      if (opts.confirmCnpjMismatch) params.set('confirmCnpjMismatch', 'true');
+
+      const qs = params.toString();
+      const url = qs ? `/api/employees/import/excel?${qs}` : '/api/employees/import/excel';
 
       const response = await api.post(url, formData, {
         headers: {
           'Content-Type': 'multipart/form-data',
-          ...(companyId ? { 'X-Company-Id': companyId } : {}),
+          ...(opts.companyId ? { 'X-Company-Id': opts.companyId } : {}),
         },
         timeout: 300000, // 5 minutos
       });
 
+      if (!response.data?.requiresCnpjConfirmation) {
+        employeesCache = null;
+      }
+
       return response.data;
     } catch (error: any) {
       console.error('Erro ao importar funcionários:', error);
-      throw new Error(error.response?.data?.message || 'Erro ao importar funcionários');
+      throw new Error(error.response?.data?.message || error.response?.data?.error || 'Erro ao importar funcionários');
     }
   },
 
   /**
    * Importar funcionários de PDF Ficha de Registro de Empregado (suporta múltiplos funcionários)
    */
-  async importEmployeePdf(file: File): Promise<PdfImportResult> {
+  async importEmployeePdf(
+    file: File,
+    options?: EmployeeImportOptions
+  ): Promise<PdfImportResult> {
     try {
       const formData = new FormData();
       formData.append('file', file);
+      if (options?.companyId) {
+        formData.append('companyId', options.companyId);
+      }
+      if (options?.targetCnpj) {
+        formData.append('targetCnpj', options.targetCnpj);
+      }
+      if (options?.confirmCnpjMismatch) {
+        formData.append('confirmCnpjMismatch', 'true');
+      }
 
-      const response = await api.post('/api/employees/import-pdf', formData, {
+      const params = new URLSearchParams();
+      if (options?.companyId) params.set('companyId', options.companyId);
+      if (options?.targetCnpj) params.set('targetCnpj', options.targetCnpj);
+      if (options?.confirmCnpjMismatch) params.set('confirmCnpjMismatch', 'true');
+
+      const qs = params.toString();
+      const url = qs ? `/api/employees/import-pdf?${qs}` : '/api/employees/import-pdf';
+
+      const response = await api.post(url, formData, {
+        headers: options?.companyId ? { 'X-Company-Id': options.companyId } : undefined,
         timeout: 180000,
       });
+
+      if (!response.data?.requiresCnpjConfirmation) {
+        employeesCache = null;
+      }
 
       return response.data;
     } catch (error: any) {

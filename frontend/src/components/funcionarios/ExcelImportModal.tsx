@@ -6,6 +6,12 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { employeeService } from '@/services/employeeService';
+import {
+  ImportCompanySelector,
+  CnpjMismatchConfirmationCard,
+  CnpjMismatchInfo,
+  normalizeCnpjDigits,
+} from '@/components/funcionarios/ImportCompanySelector';
 import { Upload, FileSpreadsheet, Loader2, AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
@@ -20,6 +26,9 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ open, onOpenChange,
   const { currentCompany, user } = useAuth();
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
+  const [cnpjInput, setCnpjInput] = useState<string>('');
+  const [mismatchInfo, setMismatchInfo] = useState<CnpjMismatchInfo | null>(null);
   const [result, setResult] = useState<{
     success: boolean;
     created: number;
@@ -29,7 +38,7 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ open, onOpenChange,
     message: string;
   } | null>(null);
 
-  const targetCompanyId = currentCompany?.id || user?.companyId || localStorage.getItem('selected_company_id') || undefined;
+  const effectiveCompanyId = selectedCompanyId || currentCompany?.id || user?.companyId || localStorage.getItem('selected_company_id') || undefined;
   const companyName = currentCompany?.name || user?.companyName || 'Empresa Ativa';
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -61,10 +70,11 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ open, onOpenChange,
 
       setFile(selectedFile);
       setResult(null);
+      setMismatchInfo(null);
     }
   };
 
-  const handleImport = async () => {
+  const handleImport = async (confirmMismatch = false) => {
     if (!file) {
       toast({
         title: "Erro",
@@ -74,12 +84,32 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ open, onOpenChange,
       return;
     }
 
+    const cleanTypedCnpj = normalizeCnpjDigits(cnpjInput);
+    const targetCnpjArg = !selectedCompanyId && cleanTypedCnpj.length >= 11 ? cleanTypedCnpj : undefined;
+
     setLoading(true);
     setResult(null);
 
     try {
-      const importResult = await employeeService.importEmployeesFromExcel(file, targetCompanyId);
+      const importResult = await employeeService.importEmployeesFromExcel(file, {
+        companyId: effectiveCompanyId,
+        targetCnpj: targetCnpjArg,
+        confirmCnpjMismatch: confirmMismatch,
+      });
 
+      if (importResult.requiresCnpjConfirmation) {
+        setMismatchInfo({
+          targetCompanyId: importResult.targetCompanyId,
+          targetCompanyName: importResult.targetCompanyName,
+          targetCompanyCnpj: importResult.targetCompanyCnpj,
+          detectedCnpjs: importResult.detectedCnpjs || [],
+          pendingRecordsCount: importResult.pendingRecordsCount,
+          message: importResult.message,
+        });
+        return;
+      }
+
+      setMismatchInfo(null);
       setResult(importResult);
 
       if (importResult.success) {
@@ -125,6 +155,7 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ open, onOpenChange,
   const handleClose = () => {
     setFile(null);
     setResult(null);
+    setMismatchInfo(null);
     onOpenChange(false);
   };
 
@@ -143,6 +174,21 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ open, onOpenChange,
         </DialogHeader>
 
         <div className="space-y-4 py-4">
+          <ImportCompanySelector
+            open={open}
+            selectedCompanyId={selectedCompanyId}
+            onChangeCompanyId={(id) => {
+              setSelectedCompanyId(id);
+              setMismatchInfo(null);
+            }}
+            cnpjInput={cnpjInput}
+            onChangeCnpjInput={(val) => {
+              setCnpjInput(val);
+              setMismatchInfo(null);
+            }}
+            disabled={loading}
+          />
+
           {/* Instruções */}
           <Alert className="bg-blue-900/20 border-blue-600/50">
             <AlertCircle className="h-4 w-4 text-blue-400" />
@@ -176,6 +222,16 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ open, onOpenChange,
               </div>
             )}
           </div>
+
+          {/* Confirmação de CNPJ Divergente */}
+          {mismatchInfo && (
+            <CnpjMismatchConfirmationCard
+              info={mismatchInfo}
+              loading={loading}
+              onCancel={() => setMismatchInfo(null)}
+              onConfirm={() => handleImport(true)}
+            />
+          )}
 
           {/* Resultado da importação */}
           {result && (
@@ -241,23 +297,25 @@ const ExcelImportModal: React.FC<ExcelImportModalProps> = ({ open, onOpenChange,
           >
             {result && result.success && result.errors.length === 0 ? 'Fechar' : 'Cancelar'}
           </Button>
-          <Button
-            onClick={handleImport}
-            disabled={!file || loading}
-            className="bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Processando...
-              </>
-            ) : (
-              <>
-                <Upload className="h-4 w-4 mr-2" />
-                Importar
-              </>
-            )}
-          </Button>
+          {!mismatchInfo && (
+            <Button
+              onClick={() => handleImport(false)}
+              disabled={!file || loading}
+              className="bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Processando...
+                </>
+              ) : (
+                <>
+                  <Upload className="h-4 w-4 mr-2" />
+                  Importar
+                </>
+              )}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

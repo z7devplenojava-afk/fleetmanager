@@ -4,6 +4,12 @@ import { Button } from '@/components/ui/button';
 import { FileUp, FileText, CheckCircle2, AlertCircle, Loader2, Building, User } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { employeeService } from '@/services/employeeService';
+import {
+  ImportCompanySelector,
+  CnpjMismatchConfirmationCard,
+  CnpjMismatchInfo,
+  normalizeCnpjDigits,
+} from '@/components/funcionarios/ImportCompanySelector';
 
 interface EmployeePdfImportModalProps {
   isOpen: boolean;
@@ -20,6 +26,9 @@ export const EmployeePdfImportModal: React.FC<EmployeePdfImportModalProps> = ({
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
+  const [cnpjInput, setCnpjInput] = useState<string>('');
+  const [mismatchInfo, setMismatchInfo] = useState<CnpjMismatchInfo | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -34,15 +43,37 @@ export const EmployeePdfImportModal: React.FC<EmployeePdfImportModalProps> = ({
       }
       setFile(selected);
       setResult(null);
+      setMismatchInfo(null);
     }
   };
 
-  const handleImport = async () => {
+  const handleImport = async (confirmMismatch = false) => {
     if (!file) return;
+
+    const cleanTypedCnpj = normalizeCnpjDigits(cnpjInput);
+    const targetCnpjArg = !selectedCompanyId && cleanTypedCnpj.length >= 11 ? cleanTypedCnpj : undefined;
 
     setLoading(true);
     try {
-      const res = await employeeService.importEmployeePdf(file);
+      const res = await employeeService.importEmployeePdf(file, {
+        companyId: selectedCompanyId || undefined,
+        targetCnpj: targetCnpjArg,
+        confirmCnpjMismatch: confirmMismatch,
+      });
+
+      if (res.requiresCnpjConfirmation) {
+        setMismatchInfo({
+          targetCompanyId: res.targetCompanyId,
+          targetCompanyName: res.targetCompanyName,
+          targetCompanyCnpj: res.targetCompanyCnpj,
+          detectedCnpjs: res.detectedCnpjs || [],
+          pendingRecordsCount: res.pendingRecordsCount,
+          message: res.message,
+        });
+        return;
+      }
+
+      setMismatchInfo(null);
       setResult(res);
 
       toast({
@@ -65,6 +96,7 @@ export const EmployeePdfImportModal: React.FC<EmployeePdfImportModalProps> = ({
   const handleClose = () => {
     setFile(null);
     setResult(null);
+    setMismatchInfo(null);
     onClose();
   };
 
@@ -77,11 +109,26 @@ export const EmployeePdfImportModal: React.FC<EmployeePdfImportModalProps> = ({
             Importar Ficha de Registro (PDF)
           </DialogTitle>
           <DialogDescription className="text-zinc-400">
-            Selecione o arquivo PDF contendo um ou <strong>múltiplos funcionários</strong>. O sistema reconhecerá automaticamente a Empresa (CNPJ/Razão Social) e cadastrará/atualizará todos os registros encontrados.
+            Selecione a empresa (ou informe o CNPJ) de destino e envie o PDF com um ou <strong>múltiplos funcionários</strong>. Caso o CNPJ no PDF seja diferente, será solicitada confirmação antes de importar.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
+          <ImportCompanySelector
+            open={isOpen}
+            selectedCompanyId={selectedCompanyId}
+            onChangeCompanyId={(id) => {
+              setSelectedCompanyId(id);
+              setMismatchInfo(null);
+            }}
+            cnpjInput={cnpjInput}
+            onChangeCnpjInput={(val) => {
+              setCnpjInput(val);
+              setMismatchInfo(null);
+            }}
+            disabled={loading}
+          />
+
           <div className="border-2 border-dashed border-zinc-700 hover:border-red-500/50 rounded-lg p-6 text-center transition-colors">
             <input
               type="file"
@@ -106,6 +153,15 @@ export const EmployeePdfImportModal: React.FC<EmployeePdfImportModalProps> = ({
               )}
             </label>
           </div>
+
+          {mismatchInfo && (
+            <CnpjMismatchConfirmationCard
+              info={mismatchInfo}
+              loading={loading}
+              onCancel={() => setMismatchInfo(null)}
+              onConfirm={() => handleImport(true)}
+            />
+          )}
 
           {result && (
             <div className="p-4 bg-emerald-950/40 border border-emerald-500/30 rounded-lg space-y-3">
@@ -156,9 +212,9 @@ export const EmployeePdfImportModal: React.FC<EmployeePdfImportModalProps> = ({
           <Button variant="ghost" onClick={handleClose} disabled={loading} className="text-zinc-400 hover:text-white hover:bg-zinc-800">
             {result ? 'Fechar' : 'Cancelar'}
           </Button>
-          {!result && (
+          {!result && !mismatchInfo && (
             <Button
-              onClick={handleImport}
+              onClick={() => handleImport(false)}
               disabled={!file || loading}
               className="bg-red-600 hover:bg-red-700 text-white gap-2"
             >
