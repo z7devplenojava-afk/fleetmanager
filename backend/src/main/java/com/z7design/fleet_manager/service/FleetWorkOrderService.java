@@ -90,6 +90,9 @@ public class FleetWorkOrderService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private SystemNotificationService systemNotificationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.z7design.fleet_manager.repository.SupplierRepository supplierRepository;
+
     private boolean isUserDriver(com.z7design.fleet_manager.model.User user) {
         if (user == null || user.getRoles() == null) return false;
         return user.getRoles().stream()
@@ -110,6 +113,18 @@ public class FleetWorkOrderService {
         if (usr.isPresent() && usr.get().getName() != null && !usr.get().getName().isBlank()) {
             boolean isDriver = isUserDriver(usr.get());
             return usr.get().getName() + (isDriver ? " (Motorista)" : "");
+        }
+        if (supplierRepository != null) {
+            var sup = supplierRepository.findById(id);
+            if (sup.isPresent()) {
+                var s = sup.get();
+                if (s.getName() != null && !s.getName().isBlank()) {
+                    return s.getName();
+                }
+                if (s.getContactName() != null && !s.getContactName().isBlank()) {
+                    return s.getContactName();
+                }
+            }
         }
         return null;
     }

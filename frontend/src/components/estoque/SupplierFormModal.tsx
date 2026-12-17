@@ -29,15 +29,43 @@ interface SupplierFormModalProps {
   supplier?: Supplier | null;
   initialData?: Partial<CreateSupplierRequest> | null;
   onSave: (payload: CreateSupplierRequest) => Promise<void> | void;
+  modalTitle?: string;
+  modalDescription?: string;
+  allowCpfOrCnpj?: boolean;
+  skipInternalSuccessToast?: boolean;
 }
 
-export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, onClose, supplier, initialData, onSave }) => {
-  const [form, setForm] = useState<CreateSupplierRequest>({ name: '', cnpj: '', email: '', phone: '' });
+export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
+  isOpen,
+  onClose,
+  supplier,
+  initialData,
+  onSave,
+  modalTitle,
+  modalDescription,
+  allowCpfOrCnpj = false,
+  skipInternalSuccessToast = false,
+}) => {
+  const [form, setForm] = useState<CreateSupplierRequest>({
+    name: '',
+    cnpj: '',
+    contactName: '',
+    registrationNumber: '',
+    email: '',
+    phone: '',
+  });
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
 
-  const formatCnpj = (value: string): string => {
+  const formatCpfOrCnpj = (value: string): string => {
     const digits = (value || '').replace(/\D/g, '').slice(0, 14);
+    if (allowCpfOrCnpj && digits.length <= 11) {
+      let out = digits;
+      out = out.replace(/^(\d{3})(\d)/, '$1.$2');
+      out = out.replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3');
+      out = out.replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2');
+      return out;
+    }
     let out = digits;
     out = out.replace(/^(\d{2})(\d)/, '$1.$2');
     out = out.replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3');
@@ -72,6 +100,8 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, on
         setForm({
           name: supplier.name,
           cnpj: supplier.cnpj || '',
+          contactName: supplier.contactName || '',
+          registrationNumber: supplier.registrationNumber || '',
           email: supplier.email || '',
           phone: supplier.phone || '',
           address: supplier.address || '',
@@ -84,7 +114,9 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, on
       } else {
         setForm({
           name: initialData?.name || '',
-          cnpj: initialData?.cnpj ? formatCnpj(initialData.cnpj) : '',
+          cnpj: initialData?.cnpj ? formatCpfOrCnpj(initialData.cnpj) : '',
+          contactName: initialData?.contactName || '',
+          registrationNumber: initialData?.registrationNumber || '',
           email: initialData?.email || '',
           phone: initialData?.phone || '',
           address: initialData?.address || '',
@@ -104,10 +136,14 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, on
     e.preventDefault();
     setLoading(true);
     try {
+      const docDigits = (form.cnpj || '').replace(/\D/g, '');
       const normalized: CreateSupplierRequest = {
         ...form,
         name: (form.name || '').trim(),
-        cnpj: formatCnpj(form.cnpj || ''),
+        contactName: (form.contactName || '').trim() || undefined,
+        registrationNumber: (form.registrationNumber || '').trim() || undefined,
+        cnpj: formatCpfOrCnpj(form.cnpj || ''),
+        documentType: allowCpfOrCnpj && docDigits.length === 11 ? 'CPF' : 'CNPJ',
         email: (form.email || '').trim(),
         phone: formatPhone(form.phone || ''),
         zipCode: formatZipCode(form.zipCode || ''),
@@ -115,9 +151,13 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, on
       
       // Validações obrigatórias
       if (!normalized.name) {
-        throw new Error('Nome é obrigatório');
+        throw new Error('Nome / Razão Social é obrigatório');
       }
-      if ((normalized.cnpj || '').replace(/\D/g, '').length !== 14) {
+      if (allowCpfOrCnpj) {
+        if (docDigits.length !== 11 && docDigits.length !== 14) {
+          throw new Error('Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido');
+        }
+      } else if (docDigits.length !== 14) {
         throw new Error('CNPJ inválido. Use o formato 00.000.000/0000-00');
       }
       if (!normalized.email) {
@@ -134,11 +174,13 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, on
       }
       
       await onSave(normalized);
-      toast({ 
-        title: '✅ Fornecedor salvo', 
-        description: 'Fornecedor criado/atualizado com sucesso.',
-        variant: "default"
-      });
+      if (!skipInternalSuccessToast) {
+        toast({ 
+          title: '✅ Fornecedor salvo', 
+          description: 'Fornecedor criado/atualizado com sucesso.',
+          variant: "default"
+        });
+      }
     } catch (error: any) {
       toast({
         title: "❌ Erro",
@@ -164,10 +206,10 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, on
             </div>
             <div className="flex-1 min-w-0">
               <DialogTitle className="text-lg sm:text-xl lg:text-2xl font-bold text-white truncate">
-                {supplier ? 'Editar Fornecedor' : 'Novo Fornecedor'}
+                {modalTitle || (supplier ? 'Editar Fornecedor' : 'Novo Fornecedor')}
               </DialogTitle>
               <DialogDescription className="text-gray-400 text-sm sm:text-base mt-1">
-                Preencha os dados do fornecedor
+                {modalDescription || 'Preencha os dados do fornecedor'}
               </DialogDescription>
             </div>
           </div>
@@ -178,7 +220,7 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, on
               <span className="font-medium">Campos obrigatórios:</span>
               <div className="flex flex-wrap gap-1">
                 <Badge variant="destructive" className="text-xs px-2 py-1">Nome</Badge>
-                <Badge variant="destructive" className="text-xs px-2 py-1">CNPJ</Badge>
+                <Badge variant="destructive" className="text-xs px-2 py-1">{allowCpfOrCnpj ? 'CNPJ / CPF' : 'CNPJ'}</Badge>
                 <Badge variant="destructive" className="text-xs px-2 py-1">E-mail</Badge>
                 <Badge variant="destructive" className="text-xs px-2 py-1">Telefone</Badge>
               </div>
@@ -197,27 +239,51 @@ export const SupplierFormModal: React.FC<SupplierFormModalProps> = ({ isOpen, on
               <div className="space-y-2">
                 <Label className="text-gray-300 flex items-center gap-2 text-sm sm:text-base">
                   <User className="h-3 w-3 sm:h-4 sm:w-4 text-seguranca-red flex-shrink-0" />
-                  Nome *
+                  Nome / Razão Social *
                 </Label>
                 <Input 
                   value={form.name} 
                   onChange={e => update('name', e.target.value)} 
                   required 
                   className="bg-seguranca-black/50 border-gray-600/30 text-white placeholder-gray-400 focus:border-seguranca-red/50 focus:ring-seguranca-red/20 h-10 sm:h-11 text-sm sm:text-base"
-                  placeholder="Nome do fornecedor"
+                  placeholder="Nome do fornecedor / prestador"
                 />
               </div>
               <div className="space-y-2">
                 <Label className="text-gray-300 flex items-center gap-2 text-sm sm:text-base">
                   <Hash className="h-3 w-3 sm:h-4 sm:w-4 text-seguranca-red flex-shrink-0" />
-                  CNPJ *
+                  {allowCpfOrCnpj ? 'CNPJ / CPF *' : 'CNPJ *'}
                 </Label>
                 <Input 
                   value={form.cnpj} 
-                  onChange={e => update('cnpj', formatCnpj(e.target.value))} 
+                  onChange={e => update('cnpj', formatCpfOrCnpj(e.target.value))} 
                   required 
-                  placeholder="00.000.000/0000-00" 
+                  placeholder={allowCpfOrCnpj ? '00.000.000/0000-00 ou CPF' : '00.000.000/0000-00'} 
                   className="bg-seguranca-black/50 border-gray-600/30 text-white placeholder-gray-400 focus:border-seguranca-red/50 focus:ring-seguranca-red/20 h-10 sm:h-11 text-sm sm:text-base"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-gray-300 flex items-center gap-2 text-sm sm:text-base">
+                  <User className="h-3 w-3 sm:h-4 sm:w-4 text-seguranca-red flex-shrink-0" />
+                  Contato / Responsável Técnico
+                </Label>
+                <Input 
+                  value={form.contactName || ''} 
+                  onChange={e => update('contactName', e.target.value)} 
+                  className="bg-seguranca-black/50 border-gray-600/30 text-white placeholder-gray-400 focus:border-seguranca-red/50 focus:ring-seguranca-red/20 h-10 sm:h-11 text-sm sm:text-base"
+                  placeholder="Nome do engenheiro ou contato"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-gray-300 flex items-center gap-2 text-sm sm:text-base">
+                  <FileText className="h-3 w-3 sm:h-4 sm:w-4 text-seguranca-red flex-shrink-0" />
+                  Nº de Registro (CREA / Inscrição)
+                </Label>
+                <Input 
+                  value={form.registrationNumber || ''} 
+                  onChange={e => update('registrationNumber', e.target.value)} 
+                  className="bg-seguranca-black/50 border-gray-600/30 text-white placeholder-gray-400 focus:border-seguranca-red/50 focus:ring-seguranca-red/20 h-10 sm:h-11 text-sm sm:text-base"
+                  placeholder="Ex: CREA-MG 12345/D"
                 />
               </div>
             </div>

@@ -494,6 +494,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
         const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
         const [selectedSupplierName, setSelectedSupplierName] = useState<string>('');
         const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
+        const [supplierModalTarget, setSupplierModalTarget] = useState<'service' | 'engineer'>('service');
         const [targetItemIndexForService, setTargetItemIndexForService] = useState<number | null>(null);
         const [isSavingService, setIsSavingService] = useState(false);
 
@@ -765,35 +766,68 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 });
         }, [isOpen, mechanicsList]);
 
-        // Opções de Responsável Técnico (prioriza mecânicos e técnicos, mantendo todos os funcionários pesquisáveis)
+        // Opções de Engenheiro Mecânico / Responsável Técnico (funcionários internos + prestadores de serviço externos)
         const technicalResponsibleOptions = React.useMemo<SearchableOption[]>(() => {
-            if (!isOpen || !employees || employees.length === 0) return [];
-            const scoreEmp = (e: any) => {
-                const pos = normalizeRoleText([
-                    e.positionDescription, e.position?.name, e.position?.description,
-                    e.cargo, e.funcao, e.jobTitle, e.department?.name
-                ].filter(Boolean).join(' '));
-                if (pos.includes('mecanic') || pos.includes('engenh')) return 2;
-                if (pos.includes('manuten') || pos.includes('oficina') || pos.includes('tecnic') || pos.includes('eletric')) return 1;
-                return 0;
-            };
-            return [...employees]
-                .sort((a: any, b: any) => scoreEmp(b) - scoreEmp(a) || (a.name || '').localeCompare(b.name || ''))
-                .map((emp: any) => {
-                    const empName = emp.name || emp.fullName || 'Colaborador';
-                    const pos = emp.positionDescription || emp.position?.name || emp.cargo || emp.funcao || '';
-                    const norm = normalizeRoleText(pos);
-                    const isMec = norm.includes('mecanic') || norm.includes('tecnic') || norm.includes('engenh');
+            if (!isOpen) return [];
+            const empOptions: SearchableOption[] = [];
+            if (employees && employees.length > 0) {
+                const scoreEmp = (e: any) => {
+                    const pos = normalizeRoleText([
+                        e.positionDescription, e.position?.name, e.position?.description,
+                        e.cargo, e.funcao, e.jobTitle, e.department?.name
+                    ].filter(Boolean).join(' '));
+                    if (pos.includes('engenh')) return 3;
+                    if (pos.includes('mecanic')) return 2;
+                    if (pos.includes('manuten') || pos.includes('oficina') || pos.includes('tecnic') || pos.includes('eletric')) return 1;
+                    return 0;
+                };
+                [...employees]
+                    .sort((a: any, b: any) => scoreEmp(b) - scoreEmp(a) || (a.name || '').localeCompare(b.name || ''))
+                    .forEach((emp: any) => {
+                        const empName = emp.name || emp.fullName || 'Colaborador';
+                        const pos = emp.positionDescription || emp.position?.name || emp.cargo || emp.funcao || '';
+                        const norm = normalizeRoleText(pos);
+                        const isEng = norm.includes('engenh');
+                        const isMec = norm.includes('mecanic') || norm.includes('tecnic');
+                        empOptions.push({
+                            value: emp.id,
+                            label: empName,
+                            subtitle: pos || 'Colaborador Interno',
+                            badge: isEng ? 'Eng. Mecânico' : (isMec ? 'Técnico / Mec.' : undefined),
+                            badgeColor: isEng
+                                ? 'bg-blue-950/70 text-blue-300 border-blue-700/50'
+                                : 'bg-emerald-950/60 text-emerald-300 border-emerald-700/50',
+                            keywords: [emp.registrationNumber, emp.cpf, emp.matricula, empName, pos].filter(Boolean) as string[],
+                        });
+                    });
+            }
+
+            const supplierEngOptions: SearchableOption[] = (suppliers || [])
+                .filter((s) => s.isActive !== false && Boolean(s.id) && Boolean(s.name))
+                .sort((a, b) => {
+                    const aEng = normalizeRoleText([a.name, a.category, a.contactName, a.notes].filter(Boolean).join(' ')).includes('engenh') ? 1 : 0;
+                    const bEng = normalizeRoleText([b.name, b.category, b.contactName, b.notes].filter(Boolean).join(' ')).includes('engenh') ? 1 : 0;
+                    return bEng - aEng || (a.name || '').localeCompare(b.name || '');
+                })
+                .map((s) => {
+                    const subParts = [
+                        s.contactName ? `Contato: ${s.contactName}` : '',
+                        s.registrationNumber ? `Reg.: ${s.registrationNumber}` : '',
+                        s.cnpj || '',
+                        s.phone || '',
+                    ].filter(Boolean);
                     return {
-                        value: emp.id,
-                        label: empName,
-                        subtitle: pos || 'Colaborador',
-                        badge: isMec ? (norm.includes('engenh') ? 'Eng. / Técnico' : 'Mecânico') : undefined,
-                        badgeColor: 'bg-emerald-950/60 text-emerald-300 border-emerald-700/50',
-                        keywords: [emp.registrationNumber, emp.cpf, emp.matricula, empName, pos].filter(Boolean) as string[],
+                        value: s.id,
+                        label: s.name,
+                        subtitle: subParts.join(' • ') || 'Prestador de Serviço',
+                        badge: 'Prestador / Eng.',
+                        badgeColor: 'bg-amber-950/60 text-amber-300 border-amber-700/50',
+                        keywords: [s.name, s.tradeName, s.contactName, s.registrationNumber, s.cnpj, s.phone, s.category].filter(Boolean) as string[],
                     };
                 });
-        }, [isOpen, employees]);
+
+            return [...supplierEngOptions, ...empOptions];
+        }, [isOpen, employees, suppliers]);
 
         // Opções de Supervisor: Encarregado, Gestor, Encarregado Mecânico, Mecânico, Engenheiro Mecânico, Gerente Mecânica
         const supervisorOptions = React.useMemo<SearchableOption[]>(() => {
@@ -2356,7 +2390,10 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                 requestDate: formData.requestDate || formData.stopDate || today,
                 mechanicId: formData.mechanicId || undefined,
                 mechanicName: resolvedMechanic,
-                responsibleName: formData.responsibleName && !formData.responsibleName.toLowerCase().includes('(motorista)') ? formData.responsibleName : undefined,
+                responsibleId: formData.responsibleId || undefined,
+                responsibleName: formData.responsibleId && formData.responsibleName && !formData.responsibleName.toLowerCase().includes('(motorista)')
+                    ? formData.responsibleName
+                    : undefined,
                 requesterName: resolvedRequesterName,
                 requesterId: formData.requesterId || undefined,
                 clientId: formData.clientId || undefined,
@@ -2493,12 +2530,17 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     savedOrder = await fleetWorkOrderService.update(effectiveId, payload);
                 } else {
                     savedOrder = await fleetWorkOrderService.create(payload);
-                    setFormData(p => ({
-                        ...p,
-                        id: savedOrder.id,
-                        osNumber: savedOrder.osNumber || p.osNumber
-                    }));
                 }
+                setFormData(p => ({
+                    ...p,
+                    ...savedOrder,
+                    id: savedOrder.id,
+                    osNumber: savedOrder.osNumber || p.osNumber,
+                    responsibleId: savedOrder.responsibleId || undefined,
+                    responsibleName: savedOrder.responsibleId ? (savedOrder.responsibleName || undefined) : undefined,
+                    supervisorId: savedOrder.supervisorId || undefined,
+                    supervisorName: savedOrder.supervisorId ? (savedOrder.supervisorName || undefined) : undefined,
+                }));
 
                 // Invalida dados em background para atualizar tabelas sem fechar o formulário atual
                 queryClient.invalidateQueries({ queryKey: ['fleet-work-orders'] });
@@ -4586,12 +4628,12 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                             {/* ── Seção 7: Responsáveis e Assinaturas Digitais ──────────────────────── */}
                             <Section id="os-sec-assinaturas" title="Responsáveis & Assinaturas" icon={<UserCheck className="h-4 w-4 text-purple-400" />}>
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-                                    {/* Card Responsável Técnico / Mecânico */}
+                                    {/* Card Engenheiro Mecânico / Responsável Técnico */}
                                     <div className="p-4 border border-gray-800 rounded-xl bg-gray-950/90 flex flex-col gap-3">
                                         <div className="space-y-1.5">
                                             <div className="flex items-center justify-between gap-2">
                                                 <Label className="text-xs text-gray-300 font-semibold uppercase tracking-wide">
-                                                    1. Responsável Técnico / Mecânico
+                                                    1. Engenheiro Mecânico / Responsável Técnico
                                                 </Label>
                                                 {formData.responsibleSignature?.startsWith('data:image/') ? (
                                                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -4605,20 +4647,33 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                             </div>
                                             <SearchableSelect
                                                 value={formData.responsibleId || ''}
-                                                fallbackLabel={formData.responsibleName || undefined}
+                                                fallbackLabel={formData.responsibleId ? (formData.responsibleName || undefined) : undefined}
                                                 onChange={(v, opt) => {
                                                     setFormData(p => ({
                                                         ...p,
                                                         responsibleId: v || undefined,
-                                                        responsibleName: opt ? opt.label : (v ? p.responsibleName : undefined),
+                                                        responsibleName: v ? (opt ? opt.label : p.responsibleName) : undefined,
                                                     }));
                                                     setShowResignResp(false);
                                                 }}
                                                 options={technicalResponsibleOptions}
-                                                placeholder="Selecione o funcionário / mecânico..."
-                                                searchPlaceholder="Buscar funcionário ou mecânico..."
-                                                emptyText="Nenhum colaborador encontrado."
+                                                placeholder="Selecione o Engenheiro Mecânico ou Resp. Técnico..."
+                                                searchPlaceholder="Buscar engenheiro, responsável técnico, CREA ou CNPJ..."
+                                                emptyText="Nenhum engenheiro ou prestador encontrado."
                                             />
+                                            <div className="flex items-center justify-between pt-0.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSupplierModalTarget('engineer');
+                                                        setIsSupplierModalOpen(true);
+                                                    }}
+                                                    className="text-[11px] text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                                                >
+                                                    <Plus className="h-3 w-3" />
+                                                    Não encontrou o Engenheiro? Cadastrar Prestador de Serviço
+                                                </button>
+                                            </div>
                                         </div>
 
                                         {(formData.responsibleId || formData.responsibleName || formData.responsibleSignature?.startsWith('data:image/')) ? (
@@ -4705,7 +4760,7 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                             )
                                         ) : (
                                             <div className="p-3 rounded-lg border border-dashed border-gray-800 bg-black/30 text-center text-xs text-gray-500">
-                                                Selecione o funcionário/mecânico acima para habilitar a assinatura digital (ou deixe sem assinar para linha em branco no PDF).
+                                                Selecione o Engenheiro Mecânico / Resp. Técnico acima para habilitar a assinatura digital (ou deixe sem assinar para linha em branco no PDF).
                                             </div>
                                         )}
                                     </div>
@@ -5149,7 +5204,10 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                                             </div>
                                             <button
                                                 type="button"
-                                                onClick={() => setIsSupplierModalOpen(true)}
+                                                onClick={() => {
+                                                    setSupplierModalTarget('service');
+                                                    setIsSupplierModalOpen(true);
+                                                }}
                                                 className="text-[11px] text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1 font-semibold"
                                             >
                                                 <Plus className="h-3.5 w-3.5" /> Cadastrar Novo Prestador
@@ -5215,25 +5273,53 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
                     </div>
                 )}
 
-                {/* Modal de Cadastro de Fornecedor / Prestador */}
+                {/* Modal de Cadastro de Fornecedor / Prestador de Serviço */}
                 <SupplierFormModal
                     isOpen={isSupplierModalOpen}
                     onClose={() => setIsSupplierModalOpen(false)}
+                    modalTitle={supplierModalTarget === 'engineer'
+                        ? 'Cadastrar Prestador de Serviço (Engenheiro Mecânico)'
+                        : 'Novo Prestador de Serviço / Fornecedor'}
+                    modalDescription={supplierModalTarget === 'engineer'
+                        ? 'Informe nome/razão social, CNPJ ou CPF, contato, nº de registro (CREA), telefone e e-mail do prestador'
+                        : 'Preencha os dados do prestador de serviço ou fornecedor'}
+                    allowCpfOrCnpj={supplierModalTarget === 'engineer'}
+                    skipInternalSuccessToast={true}
+                    initialData={supplierModalTarget === 'engineer'
+                        ? { category: 'Engenharia Mecânica / Responsável Técnico' }
+                        : undefined}
                     onSave={async (payload) => {
                         try {
                             const created = await contasAPagarService.createFornecedor(payload);
                             await refetchSuppliers();
-                            if (created && created.id) {
-                                setSelectedSupplierId(created.id);
-                                setSelectedSupplierName(created.name);
-                            } else if (payload.name) {
-                                setSelectedSupplierName(payload.name);
+                            if (supplierModalTarget === 'engineer') {
+                                if (created && created.id) {
+                                    setFormData(p => ({
+                                        ...p,
+                                        responsibleId: created.id,
+                                        responsibleName: created.name || payload.name,
+                                    }));
+                                }
+                            } else {
+                                if (created && created.id) {
+                                    setSelectedSupplierId(created.id);
+                                    setSelectedSupplierName(created.name);
+                                } else if (payload.name) {
+                                    setSelectedSupplierName(payload.name);
+                                }
                             }
                             setIsSupplierModalOpen(false);
-                            toast({ title: 'Prestador Cadastrado!', description: `${payload.name} cadastrado com sucesso.` });
+                            toast({
+                                title: supplierModalTarget === 'engineer' ? 'Engenheiro / Prestador Cadastrado!' : 'Prestador Cadastrado!',
+                                description: `${payload.name} cadastrado${supplierModalTarget === 'engineer' ? ' e selecionado na OS' : ''} com sucesso.`
+                            });
                         } catch (err: any) {
                             console.error('Erro ao cadastrar fornecedor:', err);
-                            toast({ title: 'Erro ao salvar prestador', description: err?.message || 'Falha ao cadastrar prestador.', variant: 'destructive' });
+                            toast({
+                                title: 'Erro ao salvar prestador',
+                                description: err?.response?.data?.message || err?.message || 'Falha ao cadastrar prestador.',
+                                variant: 'destructive'
+                            });
                         }
                     }}
                 />

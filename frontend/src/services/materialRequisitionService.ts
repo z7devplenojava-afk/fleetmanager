@@ -190,6 +190,7 @@ export interface UpdateRequisitionPayload {
   urgency: RequisitionUrgency;
   justification: string;
   originDepartment?: string;
+  requesterName?: string;
 }
 
 export interface ConfirmDeliveryPayload {

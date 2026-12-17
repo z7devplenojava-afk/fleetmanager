@@ -306,7 +306,7 @@ public class FleetWorkOrderDTO {
                 .requesterId(entity.getRequesterId())
                 .requesterName(entity.getRequesterId() != null ? null : resolvedDriverName)
                 .responsibleId(entity.getResponsibleId())
-                .responsibleName(mechanicName)
+                .responsibleName(null)
                 .supervisorId(entity.getSupervisorId())
                 .responsibleSignature(entity.getResponsibleSignature())
                 .responsibleSignatureDate(entity.getResponsibleSignatureDate())

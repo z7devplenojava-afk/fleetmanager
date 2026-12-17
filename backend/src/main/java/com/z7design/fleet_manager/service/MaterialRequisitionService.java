@@ -4,6 +4,7 @@ import com.z7design.fleet_manager.dto.procurement.ConfirmDeliveryRequestDTO;
 import com.z7design.fleet_manager.dto.procurement.CreateRequisitionRequestDTO;
 import com.z7design.fleet_manager.dto.procurement.MaterialRequisitionDTO;
 import com.z7design.fleet_manager.dto.procurement.StockItemAvailabilityDTO;
+import com.z7design.fleet_manager.event.MaterialRequisitionCreatedEvent;
 import com.z7design.fleet_manager.model.*;
 import com.z7design.fleet_manager.model.enums.MovementReason;
 import com.z7design.fleet_manager.model.enums.MovementType;
@@ -11,6 +12,7 @@ import com.z7design.fleet_manager.repository.*;
 import com.z7design.fleet_manager.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -43,6 +45,8 @@ public class MaterialRequisitionService {
     private final SystemNotificationService systemNotificationService;
     private final VehicleBatteryRepository vehicleBatteryRepository;
     private final PurchaseRequestRepository purchaseRequestRepository;
+    private final MaterialRequisitionNotificationService requisitionNotificationService;
+    private final ApplicationEventPublisher eventPublisher;
 
     private User resolveCurrentUser() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -373,7 +377,7 @@ public class MaterialRequisitionService {
         String resolvedRequesterName = (currentUser != null && currentUser.getName() != null)
                 ? currentUser.getName()
                 : "Sistema";
-        if (canUserDeductStock(currentUser) && dto.getRequesterNameOverride() != null && !dto.getRequesterNameOverride().isBlank()) {
+        if (dto.getRequesterNameOverride() != null && !dto.getRequesterNameOverride().isBlank()) {
             resolvedRequesterName = dto.getRequesterNameOverride().trim();
         }
 
@@ -448,6 +452,8 @@ public class MaterialRequisitionService {
             return confirmDeliveryAndDeductStock(requisition.getId(), immediateDelivery);
         }
 
+        notifyWarehouseRequisitionCreated(requisition, workOrder, vehicle);
+
         return toDTO(requisition);
     }
 
@@ -489,6 +495,9 @@ public class MaterialRequisitionService {
         if (dto.getOriginDepartment() != null && !dto.getOriginDepartment().trim().isEmpty()) {
             String dept = dto.getOriginDepartment().trim();
             req.setOriginDepartment(dept.length() > 50 ? dept.substring(0, 50) : dept);
+        }
+        if (dto.getRequesterName() != null && !dto.getRequesterName().trim().isEmpty()) {
+            req.setRequesterName(dto.getRequesterName().trim());
         }
 
         req = requisitionRepository.save(req);
@@ -1019,6 +1028,7 @@ public class MaterialRequisitionService {
 
             MaterialRequisition saved = requisitionRepository.save(req);
             createdList.add(saved);
+            notifyWarehouseRequisitionCreated(saved, workOrder, workOrder.getVehicle());
         }
 
         // Criar notificação para a equipe do Almoxarifado se itens foram requisitados
@@ -1261,6 +1271,45 @@ public class MaterialRequisitionService {
             }
         } catch (Exception e) {
             log.warn("Aviso ao criar PurchaseRequest automática para requisição {}: {}", req.getRequisitionNumber(), e.getMessage());
+        }
+    }
+
+    private void notifyWarehouseRequisitionCreated(MaterialRequisition requisition, FleetWorkOrder workOrder, Vehicle vehicle) {
+        if (requisition == null || requisition.getCompanyId() == null) {
+            return;
+        }
+        try {
+            MaterialRequisitionCreatedEvent event = new MaterialRequisitionCreatedEvent(
+                    requisition.getId(),
+                    requisition.getCompanyId(),
+                    requisition.getRequisitionNumber(),
+                    requisition.getWorkOrderId(),
+                    workOrder != null ? workOrder.getOsNumber() : null,
+                    requisition.getVehicleId(),
+                    vehicle != null ? vehicle.getPlate() : null,
+                    vehicle != null ? vehicle.getModel() : null,
+                    requisition.getItemName(),
+                    requisition.getItemCode(),
+                    requisition.getQuantity(),
+                    requisition.getUnit(),
+                    requisition.getUrgency() != null ? requisition.getUrgency().name() : "NORMAL",
+                    requisition.getRequesterName(),
+                    requisition.getOriginDepartment(),
+                    requisition.getJustification(),
+                    requisition.getStatus() != null ? requisition.getStatus().name() : null,
+                    getStatusDescription(requisition.getStatus()),
+                    requisition.getCreatedAt() != null ? requisition.getCreatedAt() : LocalDateTime.now()
+            );
+
+            if (requisitionNotificationService != null) {
+                requisitionNotificationService.persistInAppNotifications(event);
+            }
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(event);
+            }
+        } catch (Exception e) {
+            log.warn("Falha ao disparar notificação ao Almoxarifado para requisição {}: {}",
+                    requisition.getRequisitionNumber(), e.getMessage());
         }
     }
 

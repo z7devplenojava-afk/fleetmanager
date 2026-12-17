@@ -382,7 +382,7 @@ export default function MechanicDashboard() {
 
     return (
       <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-4 pb-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-4 pb-16 lg:pb-8">
           {orders.map((wo) => {
             const isAssignedToMe = Boolean(
               (currentUserId && wo.mechanicId === currentUserId) ||
@@ -547,16 +547,16 @@ export default function MechanicDashboard() {
                 </div>
 
                 {/* 5. RODAPÉ COM AÇÕES RÁPIDAS */}
-                <div className="p-3 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between gap-1.5 flex-wrap">
-                  <div className="flex items-center gap-1.5">
+                <div className="p-3 bg-slate-950/80 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {!isAssignedToMe && wo.status !== WorkOrderStatus.COMPLETED && wo.status !== WorkOrderStatus.CANCELLED && (
                       <Button
                         size="sm"
                         onClick={(e) => handleAssignToMe(wo.id, e)}
-                        className="h-7 px-2.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm transition-all rounded-lg active:scale-95"
+                        className="h-9 sm:h-7 px-3 sm:px-2.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm transition-all rounded-lg active:scale-95 touch-manipulation flex-1 sm:flex-initial"
                         title="Assumir responsabilidade técnica desta O.S."
                       >
-                        <Wrench className="w-3 h-3 mr-1" />
+                        <Wrench className="w-3.5 h-3.5 sm:w-3 sm:h-3 mr-1" />
                         Assumir O.S.
                       </Button>
                     )}
@@ -565,16 +565,16 @@ export default function MechanicDashboard() {
                       <Button
                         size="sm"
                         onClick={(e) => handleStartExecution(wo.id, e)}
-                        className="h-7 px-2.5 text-xs bg-amber-600 hover:bg-amber-500 text-white font-semibold shadow-sm transition-all rounded-lg active:scale-95"
+                        className="h-9 sm:h-7 px-3 sm:px-2.5 text-xs bg-amber-600 hover:bg-amber-500 text-white font-semibold shadow-sm transition-all rounded-lg active:scale-95 touch-manipulation flex-1 sm:flex-initial"
                         title="Iniciar a execução da O.S."
                       >
-                        <Play className="w-3 h-3 mr-1" />
+                        <Play className="w-3.5 h-3.5 sm:w-3 sm:h-3 mr-1" />
                         Iniciar
                       </Button>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 ml-auto">
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:ml-auto w-full sm:w-auto">
                     {wo.status !== WorkOrderStatus.COMPLETED && wo.status !== WorkOrderStatus.CANCELLED && (
                       <Button
                         size="sm"
@@ -587,10 +587,10 @@ export default function MechanicDashboard() {
                             vehicleId: wo.vehicleId,
                           });
                         }}
-                        className="h-7 px-2 text-xs border-amber-700/80 bg-amber-950/40 text-amber-300 hover:text-white hover:bg-amber-900/60 rounded-lg font-medium"
+                        className="h-9 sm:h-7 px-2 text-xs border-amber-700/80 bg-amber-950/40 text-amber-300 hover:text-white hover:bg-amber-900/60 rounded-lg font-medium touch-manipulation justify-center"
                         title="Criar Requisição de Peças ao Almoxarifado vinculada a esta O.S."
                       >
-                        <Package className="w-3 h-3 mr-1 text-amber-400" />
+                        <Package className="w-3.5 h-3.5 sm:w-3 sm:h-3 mr-1 text-amber-400 shrink-0" />
                         Peças
                       </Button>
                     )}
@@ -602,11 +602,11 @@ export default function MechanicDashboard() {
                         e.stopPropagation();
                         generateFleetWorkOrderPDFDownload(wo);
                       }}
-                      className="h-7 px-2 text-xs border-slate-700 bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg"
+                      className="h-9 sm:h-7 px-2 text-xs border-slate-700 bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg touch-manipulation justify-center"
                       title="Imprimir / Baixar Ficha PDF"
                     >
-                      <Download className="w-3 h-3 mr-1 text-red-400" />
-                      Ficha PDF
+                      <Download className="w-3.5 h-3.5 sm:w-3 sm:h-3 mr-1 text-red-400 shrink-0" />
+                      <span className="truncate">Ficha PDF</span>
                     </Button>
 
                     <Button
@@ -616,11 +616,11 @@ export default function MechanicDashboard() {
                         e.stopPropagation();
                         setSelectedWorkOrder(wo);
                       }}
-                      className="h-7 px-2.5 text-xs border-blue-800/80 bg-blue-950/40 text-blue-300 hover:text-white hover:bg-blue-900/60 rounded-lg font-medium"
+                      className="h-9 sm:h-7 px-2.5 text-xs border-blue-800/80 bg-blue-950/40 text-blue-300 hover:text-white hover:bg-blue-900/60 rounded-lg font-medium touch-manipulation justify-center"
                       title="Abrir e editar dados da O.S."
                     >
-                      <FileText className="w-3 h-3 mr-1 text-blue-400" />
-                      Editar O.S.
+                      <FileText className="w-3.5 h-3.5 sm:w-3 sm:h-3 mr-1 text-blue-400 shrink-0" />
+                      <span className="truncate">Editar O.S.</span>
                     </Button>
                   </div>
                 </div>
@@ -634,36 +634,60 @@ export default function MechanicDashboard() {
 
   return (
     <StandardLayout title="Área do Mecânico">
-      <div className="flex-1 flex flex-col h-[calc(100vh-64px)] overflow-hidden bg-slate-950">
-        {/* Topbar com Título, Busca Rápida e Sincronização */}
-        <div className="border-b border-slate-800 bg-slate-900/90 px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap justify-between items-center gap-2.5 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 bg-green-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(34,197,94,0.5)]"></div>
-            <div>
-              <h1 className="text-base sm:text-xl font-bold tracking-wider uppercase text-white flex items-center gap-1.5">
-                Mechanic<span className="text-red-500">OS</span>
-              </h1>
-              <p className="text-[10px] sm:text-[11px] text-slate-400 hidden sm:block">
-                Painel de Operações, Diagnóstico & Evidências da Oficina
-              </p>
+      <div className="flex-1 flex flex-col min-h-[calc(100dvh-135px)] lg:h-[calc(100vh-64px)] lg:overflow-hidden bg-slate-950 rounded-xl border border-slate-800/60">
+        {/* Topbar com Título, Busca Rápida e Sincronização (Responsiva para Mobile) */}
+        <div className="border-b border-slate-800 bg-slate-900/90 px-3 sm:px-6 py-3 flex flex-col sm:flex-row sm:flex-wrap justify-between items-stretch sm:items-center gap-2.5 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 bg-green-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(34,197,94,0.5)]"></div>
+              <div>
+                <h1 className="text-base sm:text-xl font-bold tracking-wider uppercase text-white flex items-center gap-1.5">
+                  Mechanic<span className="text-red-500">OS</span>
+                </h1>
+                <p className="text-[10px] sm:text-[11px] text-slate-400">
+                  Operações, Diagnóstico &amp; Requisições
+                </p>
+              </div>
+            </div>
+
+            {/* Ações rápidas visíveis no topo do mobile */}
+            <div className="flex sm:hidden items-center gap-1.5">
+              <Button
+                size="sm"
+                onClick={() => setRequisitionModalState({ open: true })}
+                className="bg-amber-600 hover:bg-amber-500 text-white h-9 px-2.5 text-xs font-semibold shrink-0 touch-manipulation"
+              >
+                <Package className="w-3.5 h-3.5 mr-1" />
+                Pedir Peça
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => refetch()}
+                className="border-slate-700 text-slate-300 hover:text-white h-9 w-9 p-0 bg-slate-900 shrink-0 touch-manipulation"
+                aria-label="Sincronizar"
+              >
+                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+              </Button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
-            <div className="relative w-full max-w-[200px] sm:max-w-[260px]">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+          <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-initial justify-end">
+            <div className="relative w-full sm:w-[240px]">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 sm:h-3.5 sm:w-3.5 text-slate-500" />
               <Input
-                placeholder="Buscar placa, O.S...."
+                placeholder="Buscar placa, O.S., peça..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-8 h-8 text-xs bg-slate-950 border-slate-800 text-slate-200 placeholder:text-slate-500 w-full rounded-lg"
+                className="pl-8 pr-8 h-10 sm:h-8 text-base sm:text-xs bg-slate-950 border-slate-800 text-slate-200 placeholder:text-slate-500 w-full rounded-lg"
               />
               {searchTerm && (
                 <button
+                  type="button"
                   onClick={() => setSearchTerm('')}
-                  className="absolute right-2 top-2 text-slate-500 hover:text-slate-300"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 </button>
               )}
             </div>
@@ -671,32 +695,32 @@ export default function MechanicDashboard() {
             <Button
               size="sm"
               onClick={() => setRequisitionModalState({ open: true })}
-              className="bg-amber-600 hover:bg-amber-500 text-white h-8 text-xs font-semibold shrink-0"
+              className="hidden sm:inline-flex bg-amber-600 hover:bg-amber-500 text-white h-8 text-xs font-semibold shrink-0"
               title="Criar Requisição de Peças ao Almoxarifado informando o número da OS"
             >
-              <Package className="w-3.5 h-3.5 sm:mr-1.5" />
-              <span className="hidden sm:inline">Requisição de Peças</span>
+              <Package className="w-3.5 h-3.5 mr-1.5" />
+              Requisição de Peças
             </Button>
 
             <Button
               variant="outline"
               size="sm"
               onClick={() => refetch()}
-              className="border-slate-700 text-slate-300 hover:text-white h-8 text-xs bg-slate-900 shrink-0"
+              className="hidden sm:inline-flex border-slate-700 text-slate-300 hover:text-white h-8 text-xs bg-slate-900 shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 sm:mr-1.5 ${isLoading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Sincronizar</span>
+              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} />
+              Sincronizar
             </Button>
           </div>
         </div>
 
         {/* Barra de Navegação Horizontal por Abas (Mobile-Friendly com Scroll Touch) */}
-        <div className="border-b border-slate-800 bg-slate-950 px-3 py-1.5 overflow-x-auto shrink-0 flex items-center gap-1.5 scrollbar-thin scroll-smooth no-scrollbar">
+        <div className="border-b border-slate-800 bg-slate-950 px-3 py-2 overflow-x-auto shrink-0 flex items-center gap-1.5 scrollbar-thin scroll-smooth no-scrollbar touch-pan-x">
           <Button
             size="sm"
             variant={activeTab === 'all' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('all')}
-            className={activeTab === 'all' ? 'bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+            className={activeTab === 'all' ? 'bg-blue-600 hover:bg-blue-700 text-white h-9 sm:h-8 text-xs font-semibold rounded-lg shrink-0 touch-manipulation' : 'text-slate-400 hover:text-slate-200 h-9 sm:h-8 text-xs rounded-lg shrink-0 touch-manipulation'}
           >
             <Calendar className="w-3.5 h-3.5 mr-1.5 text-blue-400" />
             Todas as OS ({allOrders.length})
@@ -706,7 +730,7 @@ export default function MechanicDashboard() {
             size="sm"
             variant={activeTab === 'my' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('my')}
-            className={activeTab === 'my' ? 'bg-amber-600 hover:bg-amber-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+            className={activeTab === 'my' ? 'bg-amber-600 hover:bg-amber-700 text-white h-9 sm:h-8 text-xs font-semibold rounded-lg shrink-0 touch-manipulation' : 'text-slate-400 hover:text-slate-200 h-9 sm:h-8 text-xs rounded-lg shrink-0 touch-manipulation'}
           >
             <Wrench className="w-3.5 h-3.5 mr-1.5 text-amber-400" />
             Minhas OS ({myOrders.length})
@@ -716,7 +740,7 @@ export default function MechanicDashboard() {
             size="sm"
             variant={activeTab === 'parts' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('parts')}
-            className={activeTab === 'parts' ? 'bg-purple-600 hover:bg-purple-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+            className={activeTab === 'parts' ? 'bg-purple-600 hover:bg-purple-700 text-white h-9 sm:h-8 text-xs font-semibold rounded-lg shrink-0 touch-manipulation' : 'text-slate-400 hover:text-slate-200 h-9 sm:h-8 text-xs rounded-lg shrink-0 touch-manipulation'}
           >
             <Clock className="w-3.5 h-3.5 mr-1.5 text-purple-400" />
             Aguardando Peças ({waitingPartsOrders.length})
@@ -726,7 +750,7 @@ export default function MechanicDashboard() {
             size="sm"
             variant={activeTab === 'requisitions' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('requisitions')}
-            className={activeTab === 'requisitions' ? 'bg-amber-600 hover:bg-amber-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+            className={activeTab === 'requisitions' ? 'bg-amber-600 hover:bg-amber-700 text-white h-9 sm:h-8 text-xs font-semibold rounded-lg shrink-0 touch-manipulation' : 'text-slate-400 hover:text-slate-200 h-9 sm:h-8 text-xs rounded-lg shrink-0 touch-manipulation'}
           >
             <Package className="w-3.5 h-3.5 mr-1.5 text-amber-400" />
             Requisições de Peças ({materialRequisitions.length})
@@ -736,7 +760,7 @@ export default function MechanicDashboard() {
             size="sm"
             variant={activeTab === 'external' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('external')}
-            className={activeTab === 'external' ? 'bg-cyan-600 hover:bg-cyan-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+            className={activeTab === 'external' ? 'bg-cyan-600 hover:bg-cyan-700 text-white h-9 sm:h-8 text-xs font-semibold rounded-lg shrink-0 touch-manipulation' : 'text-slate-400 hover:text-slate-200 h-9 sm:h-8 text-xs rounded-lg shrink-0 touch-manipulation'}
           >
             <Building className="w-3.5 h-3.5 mr-1.5 text-cyan-400" />
             Prestador Externo ({externalOrders.length})
@@ -746,7 +770,7 @@ export default function MechanicDashboard() {
             size="sm"
             variant={activeTab === 'done' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('done')}
-            className={activeTab === 'done' ? 'bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+            className={activeTab === 'done' ? 'bg-emerald-600 hover:bg-emerald-700 text-white h-9 sm:h-8 text-xs font-semibold rounded-lg shrink-0 touch-manipulation' : 'text-slate-400 hover:text-slate-200 h-9 sm:h-8 text-xs rounded-lg shrink-0 touch-manipulation'}
           >
             <CheckCircle className="w-3.5 h-3.5 mr-1.5 text-emerald-400" />
             Finalizadas ({completedOrders.length})
@@ -756,7 +780,7 @@ export default function MechanicDashboard() {
             size="sm"
             variant={activeTab === 'kanban' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('kanban')}
-            className={activeTab === 'kanban' ? 'bg-red-600 hover:bg-red-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+            className={activeTab === 'kanban' ? 'bg-red-600 hover:bg-red-700 text-white h-9 sm:h-8 text-xs font-semibold rounded-lg shrink-0 touch-manipulation' : 'text-slate-400 hover:text-slate-200 h-9 sm:h-8 text-xs rounded-lg shrink-0 touch-manipulation'}
           >
             <LayoutGrid className="w-3.5 h-3.5 mr-1.5" />
             Kanban Completo
@@ -766,7 +790,7 @@ export default function MechanicDashboard() {
             size="sm"
             variant={activeTab === 'report' ? 'default' : 'ghost'}
             onClick={() => setActiveTab('report')}
-            className={activeTab === 'report' ? 'bg-indigo-600 hover:bg-indigo-700 text-white h-8 text-xs font-semibold rounded-lg shrink-0' : 'text-slate-400 hover:text-slate-200 h-8 text-xs rounded-lg shrink-0'}
+            className={activeTab === 'report' ? 'bg-indigo-600 hover:bg-indigo-700 text-white h-9 sm:h-8 text-xs font-semibold rounded-lg shrink-0 touch-manipulation' : 'text-slate-400 hover:text-slate-200 h-9 sm:h-8 text-xs rounded-lg shrink-0 touch-manipulation'}
           >
             <FileText className="w-3.5 h-3.5 mr-1.5 text-indigo-400" />
             Relatório de OS
@@ -774,7 +798,7 @@ export default function MechanicDashboard() {
         </div>
 
         {/* Área Principal de Conteúdo */}
-        <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+        <div className="flex-1 min-h-0 lg:overflow-hidden flex flex-col">
           {isLoading ? (
             <div className="flex-1 h-full flex items-center justify-center">
               <Loader2 className="w-10 h-10 animate-spin text-red-500" />
@@ -786,30 +810,30 @@ export default function MechanicDashboard() {
           ) : activeTab === 'parts' ? (
             renderOrdersList(waitingPartsOrders, "Nenhuma Ordem de Serviço aguardando peças de estoque ou compras.")
           ) : activeTab === 'requisitions' ? (
-            <div className="flex-1 p-3 sm:p-6 overflow-y-auto space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex-1 p-3 sm:p-6 pb-16 lg:pb-6 overflow-y-auto space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                    <Package className="h-5 w-5 text-amber-400" />
-                    Requisições de Peças Solicitadas ao Almoxarifado
+                    <Package className="h-5 w-5 text-amber-400 shrink-0" />
+                    Requisições de Peças ao Almoxarifado
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Acompanhe reservas exclusivas, cotações de compra, entregas de fornecedores e gere o PDF oficial de cada requisição.
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Acompanhe reservas exclusivas, cotações, entregas e gere o PDF de cada requisição.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 w-full sm:w-auto">
                   <Button
                     size="sm"
                     onClick={() => setRequisitionModalState({ open: true })}
-                    className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold"
+                    className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold w-full sm:w-auto h-10 sm:h-9 touch-manipulation"
                   >
-                    <Package className="w-3.5 h-3.5 mr-1.5" />
+                    <Package className="w-4 h-4 sm:w-3.5 sm:h-3.5 mr-1.5" />
                     Nova Requisição de Peças
                   </Button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex overflow-x-auto sm:flex-wrap gap-1.5 pb-1 touch-pan-x">
                 {[
                   { key: 'ALL', label: `Todas (${materialRequisitions.length})` },
                   { key: 'RESERVED', label: 'Reservado' },
@@ -821,7 +845,7 @@ export default function MechanicDashboard() {
                     key={pill.key}
                     type="button"
                     onClick={() => setReqStatusFilter(pill.key as any)}
-                    className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                    className={`px-3 py-1.5 sm:py-1 rounded-full text-xs font-medium border transition-colors shrink-0 touch-manipulation ${
                       reqStatusFilter === pill.key
                         ? 'bg-amber-600 border-amber-500 text-white'
                         : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
@@ -861,7 +885,154 @@ export default function MechanicDashboard() {
                     }
 
                     return (
-                      <table className="w-full text-left border-collapse text-xs">
+                      <>
+                        {/* Cartões Mobile-First (< md) para acesso rápido no celular */}
+                        <div className="block md:hidden divide-y divide-slate-800">
+                          {list.map((req) => {
+                            const statusDisplay = getRequisitionStatusDisplay(req.status, req.statusDescription);
+                            const isEditableOrDeletable = ['PENDING_CHECK', 'RESERVED_STOCK', 'WAITING_QUOTES'].includes(req.status);
+                            return (
+                              <div key={`mob-${req.id}`} className="p-3.5 space-y-2.5 bg-slate-900/60">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <span className="font-mono font-bold text-amber-300 text-xs">
+                                      #{req.requisitionNumber}
+                                    </span>
+                                    <div className="text-[11px] text-slate-400">
+                                      {req.createdAt ? new Date(req.createdAt).toLocaleString('pt-BR') : '-'}
+                                    </div>
+                                  </div>
+                                  <Badge className={`${statusDisplay.className} border text-[10px] shrink-0`}>
+                                    {statusDisplay.label}
+                                  </Badge>
+                                </div>
+
+                                <div>
+                                  <div className="font-semibold text-sm text-white">{req.itemName}</div>
+                                  <div className="text-xs text-slate-400 mt-0.5">
+                                    Qtd: <strong className="text-emerald-300">{req.quantity} {req.unit || 'UN'}</strong>
+                                    {req.itemCode ? ` · Cód: ${req.itemCode}` : ''}
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-950/60 p-2.5 rounded-lg border border-slate-800">
+                                  <div>
+                                    <span className="text-[10px] text-slate-500 block">O.S. / Veículo</span>
+                                    <span className="font-mono text-sky-300 font-semibold">
+                                      {req.workOrderNumber ? `#${req.workOrderNumber}` : 'Avulsa'}
+                                    </span>
+                                    <span className="block text-[11px] text-slate-400 truncate">
+                                      {req.vehiclePlate || 'Sem veículo'}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-[10px] text-slate-500 block">Requerente / Setor</span>
+                                    <span className="text-slate-200 block truncate">{req.requesterName || '-'}</span>
+                                    <span className="text-[11px] text-slate-400 block truncate">{req.originDepartment || 'Manutenção'}</span>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setViewingRequisition(req)}
+                                    className="h-9 text-xs border-slate-700 bg-slate-950 text-slate-200 touch-manipulation"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 mr-1.5" />
+                                    Detalhes
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={openingPdfId === req.id}
+                                    onClick={async () => {
+                                      try {
+                                        setOpeningPdfId(req.id);
+                                        await materialRequisitionService.openPdf(req.id, req.requisitionNumber);
+                                      } catch (err: any) {
+                                        toast({
+                                          title: 'Erro ao gerar PDF',
+                                          description: err?.response?.data?.message || err?.message || 'Falha ao abrir PDF da requisição.',
+                                          variant: 'destructive',
+                                        });
+                                      } finally {
+                                        setOpeningPdfId(null);
+                                      }
+                                    }}
+                                    className="h-9 text-xs border-slate-700 bg-slate-950 text-slate-200 touch-manipulation"
+                                  >
+                                    {openingPdfId === req.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                                    ) : (
+                                      <Download className="w-3.5 h-3.5 mr-1.5 text-red-400" />
+                                    )}
+                                    Gerar PDF
+                                  </Button>
+                                  {isEditableOrDeletable && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setEditingRequisition(req);
+                                        setRequisitionModalState({
+                                          open: true,
+                                          workOrderId: req.workOrderId,
+                                          vehicleId: req.vehicleId,
+                                        });
+                                      }}
+                                      className="h-9 text-xs border-sky-800/70 bg-sky-950/30 text-sky-300 touch-manipulation"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5 mr-1.5" />
+                                      Editar
+                                    </Button>
+                                  )}
+                                  {isEditableOrDeletable && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={deletingReqId === req.id}
+                                      onClick={async () => {
+                                        if (!window.confirm(`Deseja excluir a requisição #${req.requisitionNumber}? Se o item estiver reservado no estoque, a reserva será liberada.`)) {
+                                          return;
+                                        }
+                                        try {
+                                          setDeletingReqId(req.id);
+                                          await materialRequisitionService.deleteRequisition(req.id);
+                                          toast({
+                                            title: 'Requisição excluída',
+                                            description: `Requisição #${req.requisitionNumber} removida e eventual reserva liberada.`,
+                                          });
+                                          refetchRequisitions();
+                                          queryClient.invalidateQueries({ queryKey: ['material-requisitions'] });
+                                        } catch (err: any) {
+                                          toast({
+                                            title: 'Erro ao excluir requisição',
+                                            description: err?.response?.data?.message || err?.message || 'Não foi possível excluir a requisição.',
+                                            variant: 'destructive',
+                                          });
+                                        } finally {
+                                          setDeletingReqId(null);
+                                        }
+                                      }}
+                                      className="h-9 text-xs border-red-800/70 bg-red-950/30 text-red-300 touch-manipulation"
+                                    >
+                                      {deletingReqId === req.id ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                                      ) : (
+                                        <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+                                      )}
+                                      Excluir
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Tabela Desktop (>= md) */}
+                        <table className="hidden md:table w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase text-[10px] tracking-wider">
                             <th className="py-3 px-4">Nº Req. / Data</th>
@@ -1017,6 +1188,7 @@ export default function MechanicDashboard() {
                           })}
                         </tbody>
                       </table>
+                      </>
                     );
                   })()}
                 </CardContent>
@@ -1041,7 +1213,7 @@ export default function MechanicDashboard() {
             )
           ) : (
             /* ABA DE RELATÓRIO DE OS COM FILTROS (DATA, STATUS, VEÍCULO) */
-            <div className="flex-1 p-3 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6">
+            <div className="flex-1 p-3 sm:p-6 pb-16 lg:pb-6 overflow-y-auto space-y-4 sm:space-y-6">
               {/* Painel de Filtros do Relatório */}
               <Card className="bg-slate-900 border-slate-800 shadow-lg">
                 <CardHeader className="p-4 pb-2 border-b border-slate-800/80">
@@ -1061,7 +1233,7 @@ export default function MechanicDashboard() {
                     <Button
                       onClick={handleGeneratePdf}
                       disabled={isGeneratingPdf || reportFilteredOrders.length === 0}
-                      className="bg-red-600 hover:bg-red-500 text-white text-xs h-9 font-semibold shadow-md rounded-lg"
+                      className="bg-red-600 hover:bg-red-500 text-white text-xs h-10 sm:h-9 w-full sm:w-auto font-semibold shadow-md rounded-lg touch-manipulation"
                     >
                       {isGeneratingPdf ? (
                         <>
@@ -1211,7 +1383,57 @@ export default function MechanicDashboard() {
                       <p className="text-xs text-slate-400">Nenhuma Ordem de Serviço encontrada para os filtros aplicados.</p>
                     </div>
                   ) : (
-                    <table className="w-full text-left text-xs text-slate-300">
+                    <>
+                      <div className="block md:hidden divide-y divide-slate-800">
+                        {reportFilteredOrders.map((wo) => (
+                          <div key={`rep-mob-${wo.id}`} className="p-3.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-white text-xs">
+                                #{wo.osNumber || wo.id.slice(0, 8).toUpperCase()}
+                              </span>
+                              <Badge className={`text-[10px] ${
+                                wo.status === WorkOrderStatus.COMPLETED ? 'bg-emerald-950 text-emerald-400 border-emerald-800' :
+                                wo.status === WorkOrderStatus.IN_PROGRESS ? 'bg-amber-950 text-amber-400 border-amber-800' :
+                                wo.status === WorkOrderStatus.WAITING_PARTS ? 'bg-purple-950 text-purple-400 border-purple-800' :
+                                'bg-slate-800 text-slate-300'
+                              }`}>
+                                {wo.status === WorkOrderStatus.COMPLETED ? 'Finalizada' :
+                                 wo.status === WorkOrderStatus.IN_PROGRESS ? 'Em Execução' :
+                                 wo.status === WorkOrderStatus.WAITING_PARTS ? 'Aguardando Peças' :
+                                 wo.status === WorkOrderStatus.APPROVED ? 'Aprovada' :
+                                 wo.status === WorkOrderStatus.CANCELLED ? 'Cancelada' : 'Aberta'}
+                              </Badge>
+                            </div>
+                            <div className="text-xs text-slate-200 font-mono">
+                              {wo.vehiclePlate || 'Sem Placa'} {wo.vehicleModel ? `— ${wo.vehicleModel}` : ''}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              Mecânico: {wo.mechanicName || 'Não atribuído'} · {wo.createdAt ? new Date(wo.createdAt).toLocaleDateString('pt-BR') : '-'}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 pt-1">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => generateFleetWorkOrderPDFDownload(wo)}
+                                className="h-9 text-xs border-slate-700 bg-slate-950 text-slate-200 touch-manipulation"
+                              >
+                                <Download className="w-3.5 h-3.5 mr-1 text-red-400" />
+                                Ficha PDF
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setSelectedWorkOrder(wo)}
+                                className="h-9 text-xs border-slate-700 bg-slate-950 text-sky-300 touch-manipulation"
+                              >
+                                <Eye className="w-3.5 h-3.5 mr-1" />
+                                Abrir O.S.
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <table className="hidden md:table w-full text-left text-xs text-slate-300">
                       <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] tracking-wider border-b border-slate-800">
                         <tr>
                           <th className="py-3 px-4">O.S. / Data</th>
@@ -1300,6 +1522,7 @@ export default function MechanicDashboard() {
                         ))}
                       </tbody>
                     </table>
+                    </>
                   )}
                 </CardContent>
               </Card>
@@ -1322,7 +1545,7 @@ export default function MechanicDashboard() {
 
         {/* Modal de Visualização de Detalhes da Requisição */}
         <Dialog open={Boolean(viewingRequisition)} onOpenChange={(open) => { if (!open) setViewingRequisition(null); }}>
-          <DialogContent className="bg-slate-900 border border-slate-700 text-slate-100 max-w-xl">
+          <DialogContent className="bg-slate-900 border border-slate-700 text-slate-100 w-[95vw] sm:w-full max-w-xl max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-lg font-bold text-white">
                 <FileText className="h-5 w-5 text-amber-400" />
@@ -1346,7 +1569,7 @@ export default function MechanicDashboard() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-950/60 border border-slate-800">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-slate-950/60 border border-slate-800">
                   <div>
                     <span className="text-slate-400 block">Item / Material</span>
                     <strong className="text-white">{viewingRequisition.itemName}</strong>

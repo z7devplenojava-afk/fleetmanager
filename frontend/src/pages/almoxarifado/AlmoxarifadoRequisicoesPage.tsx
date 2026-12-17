@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { StandardLayout } from '@/components/StandardLayout';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -46,7 +47,19 @@ import { StockWorkOrdersTab } from '@/components/stock/StockWorkOrdersTab';
 
 export const AlmoxarifadoRequisicoesPage: React.FC = () => {
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<'work-orders' | 'requisitions' | 'orders' | 'invoices' | 'despesas'>('work-orders');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const initialTab = (['work-orders', 'requisitions', 'orders', 'invoices', 'despesas'].includes(tabParam || '')
+    ? tabParam
+    : 'work-orders') as 'work-orders' | 'requisitions' | 'orders' | 'invoices' | 'despesas';
+  const [activeTab, setActiveTab] = useState<'work-orders' | 'requisitions' | 'orders' | 'invoices' | 'despesas'>(initialTab);
+
+  useEffect(() => {
+    const nextTab = searchParams.get('tab');
+    if (nextTab && ['work-orders', 'requisitions', 'orders', 'invoices', 'despesas'].includes(nextTab)) {
+      setActiveTab(nextTab as 'work-orders' | 'requisitions' | 'orders' | 'invoices' | 'despesas');
+    }
+  }, [searchParams]);
   const [workOrders, setWorkOrders] = useState<FleetWorkOrder[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -266,7 +279,10 @@ export const AlmoxarifadoRequisicoesPage: React.FC = () => {
         {/* ABAS E CONTEUDO PRINCIPAL */}
         <Tabs
           value={activeTab}
-          onValueChange={(v) => setActiveTab(v as any)}
+          onValueChange={(v) => {
+            setActiveTab(v as any);
+            setSearchParams({ tab: v }, { replace: true });
+          }}
           className="space-y-4"
         >
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">

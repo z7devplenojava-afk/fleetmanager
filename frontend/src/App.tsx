@@ -25,6 +25,7 @@ if (typeof window !== 'undefined' && window.innerWidth >= 768 && !window.matchMe
 
 import CookieConsent from '@/components/CookieConsent';
 import { SubscriptionBlockedModal } from '@/components/billing/SubscriptionBlockedModal';
+import { WarehouseRequisitionAlertWatcher } from '@/components/almoxarifado/WarehouseRequisitionAlertWatcher';
 
 // Helper function para lazy loading com retry (Vite HMR / ERR_EMPTY_RESPONSE)
 const lazyWithRetry = (componentImport: () => Promise<any>, componentName: string, maxRetries = 3) => {
@@ -376,6 +377,7 @@ function App() {
                   <AuthProvider>
                     <EmpresaThemeSync />
                     <SubscriptionBlockedModal />
+                    <WarehouseRequisitionAlertWatcher />
                     <Routes>
                       {/* Portal Público */}
                       <Route path="/" element={<Suspense fallback={<LoadingSpinner />}><PortalHome /></Suspense>} />

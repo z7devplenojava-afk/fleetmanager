@@ -16,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -48,6 +49,8 @@ class MaterialRequisitionServiceAndPdfTest {
     @Mock private VehicleBatteryRepository vehicleBatteryRepository;
     @Mock private PurchaseRequestRepository purchaseRequestRepository;
     @Mock private CompanyRepository companyRepository;
+    @Mock private MaterialRequisitionNotificationService requisitionNotificationService;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     private MaterialRequisitionService service;
     private MaterialRequisitionPdfService pdfService;
@@ -70,7 +73,9 @@ class MaterialRequisitionServiceAndPdfTest {
                 purchaseOrderRepository,
                 systemNotificationService,
                 vehicleBatteryRepository,
-                purchaseRequestRepository
+                purchaseRequestRepository,
+                requisitionNotificationService,
+                eventPublisher
         );
 
         ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
@@ -359,5 +364,47 @@ class MaterialRequisitionServiceAndPdfTest {
         assertTrue(pdf.length > 500);
         String header = new String(pdf, 0, 5, StandardCharsets.US_ASCII);
         assertEquals("%PDF-", header);
+    }
+
+    @Test
+    @DisplayName("Mecânico deve usar usuário logado por padrão e poder indicar outro funcionário como requerente")
+    void mechanicCanOverrideRequesterWithAnotherEmployee() {
+        UUID woId = UUID.randomUUID();
+        FleetWorkOrder wo = new FleetWorkOrder();
+        wo.setId(woId);
+        wo.setCompanyId(companyId);
+        wo.setOsNumber("OS-2026-000150");
+        wo.setStatus(FleetWorkOrder.WorkOrderStatus.OPEN);
+
+        when(workOrderRepository.findById(woId)).thenReturn(Optional.of(wo));
+        when(workOrderRepository.save(any(FleetWorkOrder.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(requisitionRepository.save(any(MaterialRequisition.class))).thenAnswer(inv -> {
+            MaterialRequisition r = inv.getArgument(0);
+            if (r.getId() == null) r.setId(UUID.randomUUID());
+            return r;
+        });
+
+        mockAuthenticatedUser("deise.soares", "Deise do Carmo Silva Soares", "MECANICO");
+
+        CreateRequisitionRequestDTO defaultReq = new CreateRequisitionRequestDTO();
+        defaultReq.setWorkOrderId(woId);
+        defaultReq.setItemName("Abraçadeira");
+        defaultReq.setQuantity(BigDecimal.ONE);
+        defaultReq.setUrgency(MaterialRequisition.UrgencyLevel.NORMAL);
+        defaultReq.setJustification("Troca preventiva");
+
+        MaterialRequisitionDTO createdDefault = service.createRequisition(defaultReq);
+        assertEquals("Deise do Carmo Silva Soares", createdDefault.getRequesterName());
+
+        CreateRequisitionRequestDTO otherEmpReq = new CreateRequisitionRequestDTO();
+        otherEmpReq.setWorkOrderId(woId);
+        otherEmpReq.setItemName("Abraçadeira");
+        otherEmpReq.setQuantity(BigDecimal.ONE);
+        otherEmpReq.setUrgency(MaterialRequisition.UrgencyLevel.NORMAL);
+        otherEmpReq.setJustification("Troca para outro mecânico");
+        otherEmpReq.setRequesterNameOverride("Carlos Silva");
+
+        MaterialRequisitionDTO createdOther = service.createRequisition(otherEmpReq);
+        assertEquals("Carlos Silva", createdOther.getRequesterName());
     }
 }

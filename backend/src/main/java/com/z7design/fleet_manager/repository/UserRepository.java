@@ -153,4 +153,18 @@ public interface UserRepository extends JpaRepository<User, UUID> {
                      "OR UPPER(r.name) LIKE '%OPERAC%' " +
                      "OR UPPER(r.name) LIKE '%DIRETOR%')")
        List<User> findTireSafetyNotificationRecipients(@Param("companyId") UUID companyId);
+
+       @Query("SELECT DISTINCT u FROM User u " +
+                     "JOIN u.roles r " +
+                     "WHERE u.active = true AND u.companyId = :companyId AND (" +
+                     "UPPER(r.name) IN ('ALMOXARIFE', 'ALMOXARIFADO', 'AUXILIAR_DE_ALMOXARIFADO', " +
+                     "'AUXILIAR_ALMOXARIFADO', 'WAREHOUSE', 'STOCK_MANAGER') " +
+                     "OR UPPER(r.name) LIKE '%ALMOXARIF%')")
+       List<User> findWarehouseNotificationRecipients(@Param("companyId") UUID companyId);
+
+       @Query("SELECT DISTINCT u FROM User u " +
+                     "JOIN u.roles r " +
+                     "WHERE u.active = true AND u.companyId = :companyId AND " +
+                     "UPPER(r.name) IN ('COMPANY_ADMIN', 'ADMIN', 'GESTOR')")
+       List<User> findCompanyManagersAndAdmins(@Param("companyId") UUID companyId);
 }

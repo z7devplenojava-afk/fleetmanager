@@ -75,6 +75,9 @@ public class FleetWorkOrderPdfService {
     private final WorkPostRepository workPostRepository;
     private final GarageRepository garageRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.z7design.fleet_manager.repository.SupplierRepository supplierRepository;
+
     @Value("${app.upload.dir:uploads}")
     private String uploadDir;
 
@@ -554,11 +557,8 @@ public class FleetWorkOrderPdfService {
         data.put("stopReason", order.getStopReason());
 
         // Assinaturas digitais (imagem data:image/...) vs linha vazia para assinatura
-        // manual
+        // manual (Engenheiro Mecânico / Resp. Técnico deve ficar em branco se não definido)
         String respName = resolvePersonNameById(order.getResponsibleId());
-        if (respName == null || respName.isBlank()) {
-            respName = order.getMechanicName();
-        }
         String supName = resolvePersonNameById(order.getSupervisorId());
 
         String techSigRaw = order.getResponsibleSignature();
@@ -1717,6 +1717,23 @@ public class FleetWorkOrderPdfService {
             var usr = userRepository.findById(personId);
             if (usr.isPresent() && usr.get().getName() != null && !usr.get().getName().isBlank()) {
                 return usr.get().getName();
+            }
+            if (supplierRepository != null) {
+                var sup = supplierRepository.findById(personId);
+                if (sup.isPresent()) {
+                    var s = sup.get();
+                    String baseName = (s.getContactName() != null && !s.getContactName().isBlank())
+                            ? (s.getName() != null && !s.getName().isBlank() && !s.getName().equalsIgnoreCase(s.getContactName())
+                                    ? s.getContactName() + " (" + s.getName() + ")"
+                                    : s.getContactName())
+                            : s.getName();
+                    if (baseName != null && !baseName.isBlank()) {
+                        if (s.getRegistrationNumber() != null && !s.getRegistrationNumber().isBlank()) {
+                            return baseName + " - Reg.: " + s.getRegistrationNumber().trim();
+                        }
+                        return baseName;
+                    }
+                }
             }
         } catch (Exception ignored) {
         }

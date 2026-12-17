@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { StandardLayout } from '@/components/StandardLayout';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -53,7 +54,21 @@ import { StockInventoryAuditTab } from '@/components/stock/StockInventoryAuditTa
 import { StockNfeImportModal } from '@/components/stock/StockNfeImportModal';
 
 const EstoqueSimplificado: React.FC = () => {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const resolveTab = (raw: string | null) => {
+    if (!raw) return 'dashboard';
+    if (raw === 'alertas') return 'alerts';
+    return raw;
+  };
+  const [activeTab, setActiveTab] = useState(() => resolveTab(tabParam));
+
+  useEffect(() => {
+    const raw = searchParams.get('tab');
+    if (raw) {
+      setActiveTab(resolveTab(raw));
+    }
+  }, [searchParams]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -643,7 +658,10 @@ const EstoqueSimplificado: React.FC = () => {
         </div>
 
         {/* Tabs com Container Deslizável Suave (Visualiza todas as 11 abas sem corte) */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-4">
+        <Tabs value={activeTab} onValueChange={(v) => {
+          setActiveTab(v);
+          setSearchParams({ tab: v }, { replace: true });
+        }} className="w-full space-y-4">
           <div className="w-full overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-gray-700/60 scrollbar-track-transparent">
             <TabsList className="inline-flex h-auto p-1.5 bg-seguranca-graphite/90 border border-gray-700/70 rounded-2xl gap-1.5 backdrop-blur-md min-w-max shadow-xl">
               <TabsTrigger 

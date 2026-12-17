@@ -2,19 +2,23 @@ package com.z7design.fleet_manager.repository;
 
 import com.z7design.fleet_manager.model.StockItem;
 import com.z7design.fleet_manager.model.enums.StockCategory;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface StockItemRepository extends JpaRepository<StockItem, UUID> {
+public interface StockItemRepository extends JpaRepository<StockItem, UUID>, JpaSpecificationExecutor<StockItem> {
 
     // Buscar por código (com LIMIT 1 para proteger contra duplicatas entre empresas)
     @Query(value = "SELECT * FROM stock_items WHERE code = :code LIMIT 1", nativeQuery = true)
@@ -65,27 +69,46 @@ public interface StockItemRepository extends JpaRepository<StockItem, UUID> {
     // Buscar por unidade
     List<StockItem> findByUnitId(UUID unitId);
 
-    // Busca com filtros múltiplos
-    @Query("SELECT si FROM StockItem si WHERE " +
-           "(CAST(:category AS string) IS NULL OR si.category = :category) AND " +
-           "(CAST(:active AS boolean) IS NULL OR si.active = :active) AND " +
-           "(CAST(:unitId AS uuid) IS NULL OR si.unit.id = :unitId) AND " +
-           "(CAST(:lowStock AS boolean) IS NULL OR CAST(:lowStock AS boolean) = false OR (CAST(:lowStock AS boolean) = true AND si.currentQuantity <= si.minimumQuantity)) AND " +
-           "(CAST(:searchTerm AS string) IS NULL OR " +
-           "LOWER(si.name) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(si.code) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(COALESCE(si.description, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(COALESCE(si.sizeVariation, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(COALESCE(si.notes, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%')) OR " +
-           "LOWER(COALESCE(si.barcode, '')) LIKE LOWER(CONCAT('%', :searchTerm, '%')))")
-    Page<StockItem> findByFilters(
-            @Param("category") StockCategory category,
-            @Param("active") Boolean active,
-            @Param("unitId") UUID unitId,
-            @Param("lowStock") Boolean lowStock,
-            @Param("searchTerm") String searchTerm,
+    // Busca com filtros múltiplos via Specification dinâmica (evita erro de CAST bytea para boolean no Hibernate 6 + PostgreSQL)
+    default Page<StockItem> findByFilters(
+            StockCategory category,
+            Boolean active,
+            UUID unitId,
+            Boolean lowStock,
+            String searchTerm,
             Pageable pageable
-    );
+    ) {
+        Specification<StockItem> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (category != null) {
+                predicates.add(cb.equal(root.get("category"), category));
+            }
+            if (active != null) {
+                predicates.add(cb.equal(root.get("active"), active));
+            }
+            if (unitId != null) {
+                predicates.add(cb.equal(root.get("unit").get("id"), unitId));
+            }
+            if (Boolean.TRUE.equals(lowStock)) {
+                predicates.add(cb.lessThanOrEqualTo(
+                        root.get("currentQuantity"),
+                        cb.coalesce(root.get("minimumQuantity"), 0)));
+            }
+            if (searchTerm != null && !searchTerm.trim().isEmpty()) {
+                String pattern = "%" + searchTerm.trim().toLowerCase() + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(cb.coalesce(root.get("name"), "")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("code"), "")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("sizeVariation"), "")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("notes"), "")), pattern),
+                        cb.like(cb.lower(cb.coalesce(root.get("barcode"), "")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        return findAll(spec, pageable);
+    }
 
     // Busca por texto
     @Query("SELECT si FROM StockItem si WHERE " +

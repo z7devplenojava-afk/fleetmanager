@@ -1,9 +1,11 @@
 package com.z7design.fleet_manager.service;
 
+import com.z7design.fleet_manager.dto.FleetWorkOrderDTO;
 import com.z7design.fleet_manager.model.ChecklistItem;
 import com.z7design.fleet_manager.model.FleetWorkOrder;
 import com.z7design.fleet_manager.model.FleetWorkOrderChecklist;
 import com.z7design.fleet_manager.model.Garage;
+import com.z7design.fleet_manager.model.Supplier;
 import com.z7design.fleet_manager.model.Vehicle;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -13,6 +15,7 @@ import com.z7design.fleet_manager.repository.CompanyRepository;
 import com.z7design.fleet_manager.repository.EmployeeRepository;
 import com.z7design.fleet_manager.repository.FleetWorkOrderRepository;
 import com.z7design.fleet_manager.repository.GarageRepository;
+import com.z7design.fleet_manager.repository.SupplierRepository;
 import com.z7design.fleet_manager.repository.UserRepository;
 import com.z7design.fleet_manager.repository.WorkPostRepository;
 import com.z7design.fleet_manager.repository.VehicleGateChecklistRepository;
@@ -75,6 +78,9 @@ class FleetWorkOrderPdfServiceDriverTest {
     @Mock
     private GarageRepository garageRepository;
 
+    @Mock
+    private SupplierRepository supplierRepository;
+
     private FleetWorkOrderPdfService service;
 
     @BeforeEach
@@ -102,6 +108,7 @@ class FleetWorkOrderPdfServiceDriverTest {
                 workPostRepository,
                 garageRepository);
         ReflectionTestUtils.setField(service, "uploadDir", "uploads");
+        ReflectionTestUtils.setField(service, "supplierRepository", supplierRepository);
     }
 
     @Test
@@ -326,6 +333,76 @@ class FleetWorkOrderPdfServiceDriverTest {
             assertTrue(text.contains("Peças / Materiais:"), () -> "Expected non-zero parts cost row: " + text);
             assertTrue(text.contains("4.600,00"), () -> "Expected formatted parts cost: " + text);
             assertTrue(text.contains("TOTAL GERAL:"), () -> "Expected non-zero total row: " + text);
+        }
+    }
+
+    @Test
+    @DisplayName("mantém Engenheiro Mecânico / Resp. Técnico vazio quando responsibleId é nulo e resolve Prestador de Serviço quando selecionado")
+    void keepsEngineerBlankWhenClearedAndResolvesSupplierEngineer() throws Exception {
+        UUID companyId = UUID.randomUUID();
+        UUID clearedOrderId = UUID.randomUUID();
+
+        Vehicle vehicle = new Vehicle();
+        vehicle.setCompanyId(companyId);
+        vehicle.setPlate("SJG4G23");
+        vehicle.setBrand("MBB");
+        vehicle.setModel("BUSSCAR");
+
+        FleetWorkOrder clearedOrder = FleetWorkOrder.builder()
+                .id(clearedOrderId)
+                .companyId(companyId)
+                .osNumber("OS-2026-000105")
+                .vehicle(vehicle)
+                .status(FleetWorkOrder.WorkOrderStatus.OPEN)
+                .maintenanceType(FleetWorkOrder.MaintenanceType.CORRETIVA)
+                .mechanicId(UUID.randomUUID())
+                .mechanicName("DANILO OLIVEIRA ARAUJO")
+                .responsibleId(null)
+                .build();
+
+        // 1. DTO nunca deve copiar mechanicName para responsibleName quando responsibleId é null
+        FleetWorkOrderDTO dto = FleetWorkOrderDTO.fromEntity(clearedOrder);
+        org.junit.jupiter.api.Assertions.assertNull(dto.getResponsibleName());
+        org.junit.jupiter.api.Assertions.assertNull(dto.getResponsibleId());
+
+        // 2. PDF MODELO_1 deve exibir linha em branco em ENGENHEIRO MECÂNICO / RESP. TÉCNICO
+        when(repository.findById(clearedOrderId)).thenReturn(Optional.of(clearedOrder));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.empty());
+        byte[] blankPdf = service.generatePdf(clearedOrderId, false, "MODELO_1");
+        try (PDDocument doc = PDDocument.load(blankPdf)) {
+            String text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertFalse(text.contains("DANILO OLIVEIRA ARAUJO ENGENHEIRO"), () -> "Cleared engineer must not fallback to mechanic: " + text);
+        }
+
+        // 3. Quando prestador de serviço (Supplier) é selecionado como Engenheiro Mecânico, resolve nome + registro CREA
+        UUID supplierId = UUID.randomUUID();
+        UUID engOrderId = UUID.randomUUID();
+        Supplier engineerSupplier = new Supplier();
+        engineerSupplier.setId(supplierId);
+        engineerSupplier.setName("ENGENHARIA ROBERTO MENDES LTDA");
+        engineerSupplier.setContactName("ROBERTO MENDES");
+        engineerSupplier.setRegistrationNumber("CREA-MG 98765/D");
+
+        FleetWorkOrder engOrder = FleetWorkOrder.builder()
+                .id(engOrderId)
+                .companyId(companyId)
+                .osNumber("OS-2026-000106")
+                .vehicle(vehicle)
+                .status(FleetWorkOrder.WorkOrderStatus.OPEN)
+                .maintenanceType(FleetWorkOrder.MaintenanceType.CORRETIVA)
+                .responsibleId(supplierId)
+                .build();
+
+        when(repository.findById(engOrderId)).thenReturn(Optional.of(engOrder));
+        when(employeeRepository.findById(supplierId)).thenReturn(Optional.empty());
+        when(userRepository.findById(supplierId)).thenReturn(Optional.empty());
+        when(supplierRepository.findById(supplierId)).thenReturn(Optional.of(engineerSupplier));
+
+        byte[] engPdf = service.generatePdf(engOrderId, false, "MODELO_1");
+        try (PDDocument doc = PDDocument.load(engPdf)) {
+            String text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertTrue(text.contains("ROBERTO MENDES"), () -> "Missing supplier engineer contact name: " + text);
+            assertTrue(text.contains("CREA-MG 98765/D"), () -> "Missing supplier registration number: " + text);
         }
     }
 }

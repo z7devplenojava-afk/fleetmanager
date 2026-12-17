@@ -38,4 +38,6 @@ public class UpdateRequisitionRequestDTO {
     private String justification;
 
     private String originDepartment;
+
+    private String requesterName;
 }
