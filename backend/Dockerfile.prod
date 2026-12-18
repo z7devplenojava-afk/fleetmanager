@@ -18,14 +18,15 @@ COPY gradle.properties* ./
 # Dar permissão de execução para o gradlew
 RUN chmod +x gradlew
 
-# Baixar dependências (ajuda a acelerar builds subsequentes)
-RUN ./gradlew dependencies --no-daemon || true
-
 # Copiar código fonte
 COPY src ./src
 
-# Build do projeto (ignora testes em produção para agilizar)
-RUN ./gradlew bootJar -x test --no-daemon && \
+# Build do projeto sem camada intermediária com "|| true" (evita cache negativo no Gradle)
+# e com retry + --refresh-dependencies contra falhas transitórias de rede/WAF
+RUN set -e; \
+    (./gradlew bootJar -x test --no-daemon --refresh-dependencies || \
+     (sleep 10 && rm -rf /root/.gradle/caches/modules-2/metadata-* ~/.gradle/caches/modules-2/metadata-* && ./gradlew bootJar -x test --no-daemon --refresh-dependencies) || \
+     (sleep 20 && ./gradlew bootJar -x test --no-daemon --refresh-dependencies)) && \
     find build/libs -name "*.jar" ! -name "*plain.jar" -exec cp {} app.jar \;
 
 # ============================================
