@@ -553,7 +553,7 @@ public class FleetWorkOrderPdfService {
         data.put("maintenancePerformed", order.getMaintenancePerformed());
         data.put("maintenanceDepartment", order.getMaintenanceDepartment());
         data.put("maintenancePerformedLines",
-                buildMaintenancePerformedLines(blankChecklist ? null : order.getMaintenancePerformed(), 16));
+                buildMaintenancePerformedLines(blankChecklist ? null : order.getMaintenancePerformed(), 51));
         data.put("stopReason", order.getStopReason());
 
         // Assinaturas digitais (imagem data:image/...) vs linha vazia para assinatura
@@ -1500,14 +1500,7 @@ public class FleetWorkOrderPdfService {
             if (trimmed.startsWith("data:image/")) {
                 int commaIdx = trimmed.indexOf(',');
                 if (commaIdx > 0) {
-                    String header = trimmed.substring(0, commaIdx).toLowerCase();
                     String base64Part = trimmed.substring(commaIdx + 1).replaceAll("\\s+", "");
-                    // Se já for JPEG ou PNG válido e não WebP, podemos normalizar ou retornar
-                    // direto
-                    if (!header.contains("webp")) {
-                        PHOTO_CACHE.put(trimmed, trimmed);
-                        return trimmed;
-                    }
                     bytes = Base64.getDecoder().decode(base64Part);
                 } else {
                     return trimmed;
@@ -1559,27 +1552,30 @@ public class FleetWorkOrderPdfService {
                 return null;
             }
 
-            // Normalização rápida com max 800px para geração instantânea e leve
+            // Normalização proporcional (contain) em canvas 3:2 (480x320) de alta nitidez
+            // Garante que OpenHTMLtoPDF/Flying Saucer nunca corte nem distorça a foto no PDF
             try {
                 BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
                 if (img != null && img.getWidth() > 0 && img.getHeight() > 0) {
-                    int maxDim = 800;
-                    int w = img.getWidth();
-                    int h = img.getHeight();
-                    if (w > maxDim || h > maxDim) {
-                        if (w > h) {
-                            h = Math.max(1, (int) Math.round((double) h * maxDim / w));
-                            w = maxDim;
-                        } else {
-                            w = Math.max(1, (int) Math.round((double) w * maxDim / h));
-                            h = maxDim;
-                        }
-                    }
-                    BufferedImage rgbImage = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+                    final int targetW = 480;
+                    final int targetH = 320;
+                    double scale = Math.min((double) targetW / img.getWidth(), (double) targetH / img.getHeight());
+                    int drawW = Math.max(1, (int) Math.round(img.getWidth() * scale));
+                    int drawH = Math.max(1, (int) Math.round(img.getHeight() * scale));
+                    int offsetX = (targetW - drawW) / 2;
+                    int offsetY = (targetH - drawH) / 2;
+
+                    BufferedImage rgbImage = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_RGB);
                     Graphics2D g2d = rgbImage.createGraphics();
+                    g2d.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                            java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                    g2d.setRenderingHint(java.awt.RenderingHints.KEY_RENDERING,
+                            java.awt.RenderingHints.VALUE_RENDER_QUALITY);
+                    g2d.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                            java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                     g2d.setColor(Color.WHITE);
-                    g2d.fillRect(0, 0, w, h);
-                    g2d.drawImage(img, 0, 0, w, h, null);
+                    g2d.fillRect(0, 0, targetW, targetH);
+                    g2d.drawImage(img, offsetX, offsetY, drawW, drawH, null);
                     g2d.dispose();
 
                     ByteArrayOutputStream jpegOut = new ByteArrayOutputStream();
