@@ -29,7 +29,8 @@ import {
     Warehouse,
     Sparkles,
     Bell,
-    Folder
+    Folder,
+    Trash2
 } from 'lucide-react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
@@ -77,6 +78,11 @@ import fleetComponentControlService, {
     buildWorkOrderPrefillFromMultipleComponentRows,
     FleetComponentControlRow
 } from '@/services/fleetComponentControlService';
+
+const isCancelledStatus = (status?: string | WorkOrderStatus) => {
+    const normalized = String(status || '').trim().toUpperCase();
+    return normalized === WorkOrderStatus.CANCELLED || normalized === 'CANCELED' || normalized === 'CANCELADA';
+};
 
 const formatDisplayDate = (d?: string) => {
     if (!d) return '—';
@@ -143,6 +149,9 @@ const ManutencaoDashboard: React.FC = () => {
     const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
     const [duplicateModalOrder, setDuplicateModalOrder] = useState<FleetWorkOrder | null>(null);
     const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
+    const [deleteModalOrder, setDeleteModalOrder] = useState<FleetWorkOrder | null>(null);
+    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
     const queryClient = useQueryClient();
     const { toast } = useToast();
@@ -257,6 +266,31 @@ const ManutencaoDashboard: React.FC = () => {
             toast({ title: 'Erro', description: msg, variant: 'destructive' });
         } finally {
             setDuplicatingId(null);
+        }
+    };
+
+    const handleOpenDeleteModal = (order: FleetWorkOrder) => {
+        setDeleteModalOrder(order);
+        setIsDeleteModalOpen(true);
+    };
+
+    const confirmDelete = async () => {
+        if (!deleteModalOrder?.id) return;
+        setIsDeleting(true);
+        try {
+            await fleetWorkOrderService.delete(deleteModalOrder.id);
+            toast({
+                title: 'OS Excluída',
+                description: `Ordem de Serviço ${deleteModalOrder.osNumber || deleteModalOrder.id.slice(0, 8)} excluída com sucesso.`
+            });
+            queryClient.invalidateQueries({ queryKey: ['fleet-work-orders'] });
+            setIsDeleteModalOpen(false);
+            setDeleteModalOrder(null);
+        } catch (error: any) {
+            const msg = error?.response?.data?.error || error?.response?.data?.message || 'Falha ao excluir OS.';
+            toast({ title: 'Erro', description: msg, variant: 'destructive' });
+        } finally {
+            setIsDeleting(false);
         }
     };
 
@@ -421,12 +455,20 @@ const ManutencaoDashboard: React.FC = () => {
                     <CheckCircle2 className="mr-2 h-4 w-4" /> Concluir OS
                 </DropdownMenuItem>
             )}
-            {order.status !== WorkOrderStatus.CANCELLED && (
+            {!isCancelledStatus(order.status) && (
                 <DropdownMenuItem
                     onClick={() => handleUpdateStatus(order.id, WorkOrderStatus.CANCELLED)}
                     className="text-red-500"
                 >
                     <AlertTriangle className="mr-2 h-4 w-4" /> Cancelar OS
+                </DropdownMenuItem>
+            )}
+            {isCancelledStatus(order.status) && (
+                <DropdownMenuItem
+                    onClick={() => handleOpenDeleteModal(order)}
+                    className="text-red-400 hover:text-red-300 font-semibold"
+                >
+                    <Trash2 className="mr-2 h-4 w-4" /> Excluir OS
                 </DropdownMenuItem>
             )}
 
@@ -582,56 +624,56 @@ const ManutencaoDashboard: React.FC = () => {
             ) : (
             <div className="space-y-6">
                 {/* Header & Stats */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 w-full md:w-auto">
-                        <Card className="bg-seguranca-graphite border-l-4 border-l-blue-500 min-w-[130px]">
+                <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 w-full 2xl:flex-1">
+                        <Card className="bg-seguranca-graphite border-l-4 border-l-blue-500 min-w-0">
                             <CardHeader className="pb-1 p-3">
-                                <CardTitle className="text-xs font-medium text-blue-400 uppercase tracking-wider">Abertas</CardTitle>
+                                <CardTitle className="text-xs font-medium text-blue-400 uppercase tracking-wider truncate">Abertas</CardTitle>
                             </CardHeader>
                             <CardContent className="p-3 pt-0">
                                 <div className="text-xl font-bold text-seguranca-lightgray">{scheduled}</div>
                             </CardContent>
                         </Card>
-                        <Card className="bg-seguranca-graphite border-l-4 border-l-orange-500 min-w-[130px]">
+                        <Card className="bg-seguranca-graphite border-l-4 border-l-orange-500 min-w-0">
                             <CardHeader className="pb-1 p-3">
-                                <CardTitle className="text-xs font-medium text-orange-400 uppercase tracking-wider">Em Andamento</CardTitle>
+                                <CardTitle className="text-xs font-medium text-orange-400 uppercase tracking-wider truncate">Em Andamento</CardTitle>
                             </CardHeader>
                             <CardContent className="p-3 pt-0">
                                 <div className="text-xl font-bold text-seguranca-lightgray">{inProgress}</div>
                             </CardContent>
                         </Card>
-                        <Card className="bg-seguranca-graphite border-l-4 border-l-purple-500 min-w-[130px]">
+                        <Card className="bg-seguranca-graphite border-l-4 border-l-purple-500 min-w-0">
                             <CardHeader className="pb-1 p-3">
-                                <CardTitle className="text-xs font-medium text-purple-400 uppercase tracking-wider">Aguard. Peça</CardTitle>
+                                <CardTitle className="text-xs font-medium text-purple-400 uppercase tracking-wider truncate">Aguard. Peça</CardTitle>
                             </CardHeader>
                             <CardContent className="p-3 pt-0">
                                 <div className="text-xl font-bold text-seguranca-lightgray">{waitingParts}</div>
                             </CardContent>
                         </Card>
-                        <Card className="bg-seguranca-graphite border-l-4 border-l-green-500 min-w-[130px]">
+                        <Card className="bg-seguranca-graphite border-l-4 border-l-green-500 min-w-0">
                             <CardHeader className="pb-1 p-3">
-                                <CardTitle className="text-xs font-medium text-green-400 uppercase tracking-wider">Concluídas</CardTitle>
+                                <CardTitle className="text-xs font-medium text-green-400 uppercase tracking-wider truncate">Concluídas</CardTitle>
                             </CardHeader>
                             <CardContent className="p-3 pt-0">
                                 <div className="text-xl font-bold text-seguranca-lightgray">{completed}</div>
                             </CardContent>
                         </Card>
-                        <Card className="bg-seguranca-graphite border-l-4 border-l-yellow-500 min-w-[130px]">
+                        <Card className="bg-seguranca-graphite border-l-4 border-l-yellow-500 min-w-0 col-span-2 sm:col-span-1">
                             <CardHeader className="pb-1 p-3">
-                                <CardTitle className="text-xs font-medium text-yellow-400 uppercase tracking-wider">Custo Total</CardTitle>
+                                <CardTitle className="text-xs font-medium text-yellow-400 uppercase tracking-wider truncate">Custo Total</CardTitle>
                             </CardHeader>
                             <CardContent className="p-3 pt-0">
-                                <div className="text-base font-bold text-green-400">
+                                <div className="text-base font-bold text-green-400 whitespace-nowrap">
                                     {totalCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                 </div>
                             </CardContent>
                         </Card>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full md:w-auto">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-2 w-full 2xl:w-auto shrink-0">
                         <Button
                             variant="outline"
-                            className="h-10 border-gray-600 text-gray-300 hover:bg-gray-700 rounded-xl text-xs sm:text-sm font-medium"
+                            className="h-10 border-gray-600 text-gray-300 hover:bg-gray-700 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap"
                             onClick={() => refetchOrders()}
                         >
                             <RefreshCw size={16} className={`mr-1.5 ${recordsLoading ? 'animate-spin' : ''}`} />
@@ -640,30 +682,22 @@ const ManutencaoDashboard: React.FC = () => {
                         <Button
                             variant="outline"
                             onClick={() => navigate('/manutencao/limpeza')}
-                            className="h-10 border-seguranca-yellow/60 text-seguranca-yellow hover:bg-seguranca-yellow/10 font-semibold rounded-xl text-xs sm:text-sm"
+                            className="h-10 border-seguranca-yellow/60 text-seguranca-yellow hover:bg-seguranca-yellow/10 font-semibold rounded-xl text-xs sm:text-sm whitespace-nowrap"
                         >
                             <Sparkles size={16} className="mr-1.5" />
                             Limpeza
                         </Button>
                         <Button
                             variant="outline"
-                            onClick={() => navigate('/manutencao/laudos')}
-                            className="h-10 border-blue-500/60 text-blue-400 hover:bg-blue-950/40 font-semibold rounded-xl text-xs sm:text-sm"
-                        >
-                            <FileCheck size={16} className="mr-1.5 text-blue-400" />
-                            Laudos
-                        </Button>
-                        <Button
-                            variant="outline"
                             onClick={() => navigate('/manutencao/controle-revisoes')}
-                            className="h-10 border-emerald-500/60 text-emerald-400 hover:bg-emerald-950/40 font-semibold rounded-xl text-xs sm:text-sm"
+                            className="h-10 border-emerald-500/60 text-emerald-400 hover:bg-emerald-950/40 font-semibold rounded-xl text-xs sm:text-sm whitespace-nowrap"
                         >
                             <Wrench size={16} className="mr-1.5 text-emerald-400" />
                             Controle de Revisões
                         </Button>
                         <Button
                             onClick={() => { setSelectedOrder(undefined); setIsFormModalOpen(true); }}
-                            className="col-span-2 sm:col-span-1 h-10 bg-seguranca-red hover:bg-seguranca-darkred font-bold text-white shadow-lg shadow-red-900/30 rounded-xl text-xs sm:text-sm"
+                            className="col-span-2 sm:col-span-1 h-10 bg-seguranca-red hover:bg-seguranca-darkred font-bold text-white shadow-lg shadow-red-900/30 rounded-xl text-xs sm:text-sm whitespace-nowrap"
                         >
                             <Plus size={18} className="mr-1.5" />
                             Nova Manutenção
@@ -851,6 +885,18 @@ const ManutencaoDashboard: React.FC = () => {
                                                 <FileText className="h-3.5 w-3.5 mr-1" />
                                                 PDF
                                             </Button>
+                                            {isCancelledStatus(order.status) && (
+                                                <Button
+                                                    variant="destructive"
+                                                    size="sm"
+                                                    onClick={() => handleOpenDeleteModal(order)}
+                                                    className="h-8 px-2.5 text-xs bg-red-600 hover:bg-red-700 text-white font-semibold"
+                                                    title="Excluir OS"
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5 mr-1" />
+                                                    Excluir OS
+                                                </Button>
+                                            )}
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
                                                     <Button variant="ghost" size="sm" className="hover:bg-gray-700 h-8 w-8 p-0 border border-gray-700">
@@ -978,6 +1024,18 @@ const ManutencaoDashboard: React.FC = () => {
                                                             <FileText className="mr-1 h-3.5 w-3.5" />
                                                             Visualizar
                                                         </Button>
+                                                        {isCancelledStatus(order.status) && (
+                                                            <Button
+                                                                variant="destructive"
+                                                                size="sm"
+                                                                onClick={() => handleOpenDeleteModal(order)}
+                                                                title="Excluir OS Cancelada"
+                                                                className="bg-red-600 hover:bg-red-700 text-white h-8 px-2.5 text-xs font-semibold"
+                                                            >
+                                                                <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                                                Excluir OS
+                                                            </Button>
+                                                        )}
                                                         <DropdownMenu>
                                                             <DropdownMenuTrigger asChild>
                                                                 <Button variant="ghost" size="sm" className="hover:bg-gray-700 h-8 w-8 p-0">
@@ -1098,6 +1156,58 @@ const ManutencaoDashboard: React.FC = () => {
                             className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs"
                         >
                             {duplicatingId ? 'Duplicando...' : 'Confirmar Duplicação'}
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={isDeleteModalOpen} onOpenChange={(open) => { if (!isDeleting) setIsDeleteModalOpen(open); }}>
+                <DialogContent className="max-w-md w-[92vw] sm:w-full bg-[#0d0e12] border-gray-800 text-gray-100 shadow-2xl rounded-2xl p-5 z-[10155]">
+                    <DialogHeader className="space-y-2">
+                        <div className="flex items-center gap-3">
+                            <div className="p-2.5 bg-red-500/20 border border-red-500/30 rounded-xl text-red-400">
+                                <Trash2 className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <DialogTitle className="text-base font-bold text-white">Excluir Ordem de Serviço</DialogTitle>
+                                <DialogDescription className="text-xs text-gray-400">
+                                    Esta ação removerá a OS cancelada da listagem
+                                </DialogDescription>
+                            </div>
+                        </div>
+                    </DialogHeader>
+
+                    <div className="py-3 text-xs text-gray-300">
+                        Tem certeza que deseja excluir a OS selecionada{' '}
+                        <strong className="text-white font-mono">
+                            {deleteModalOrder?.osNumber || (deleteModalOrder?.id ? `#${deleteModalOrder.id.slice(0, 8)}` : '')}
+                        </strong>
+                        {deleteModalOrder?.vehiclePlate ? (
+                            <>
+                                {' '}do veículo <strong className="text-white">{deleteModalOrder.vehiclePlate}</strong>
+                            </>
+                        ) : null}
+                        ?
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-gray-800">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsDeleteModalOpen(false)}
+                            disabled={isDeleting}
+                            className="border-gray-700 text-gray-300 hover:bg-gray-800 text-xs"
+                        >
+                            Cancelar
+                        </Button>
+                        <Button
+                            size="sm"
+                            onClick={confirmDelete}
+                            disabled={isDeleting}
+                            className="bg-red-600 hover:bg-red-700 text-white font-semibold text-xs gap-1.5"
+                        >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {isDeleting ? 'Excluindo...' : 'Confirmar Exclusão'}
                         </Button>
                     </div>
                 </DialogContent>

@@ -829,49 +829,278 @@ const FleetWorkOrderForm: React.FC<Props> = ({ isOpen, onClose, onSuccess, order
             return [...supplierEngOptions, ...empOptions];
         }, [isOpen, employees, suppliers]);
 
-        // Opções de Supervisor: Encarregado, Gestor, Encarregado Mecânico, Mecânico, Engenheiro Mecânico, Gerente Mecânica
+        // Opções de Supervisor: Supervisores, Encarregados (Manutenção/Transporte/Oficina), Gestores, Gerentes, Coordenadores, Líderes, Engenheiros e Mecânicos
         const supervisorOptions = React.useMemo<SearchableOption[]>(() => {
-            if (!isOpen || !employees || employees.length === 0) return [];
-            const isAllowedSupervisorRole = (e: any) => {
-                const pos = normalizeRoleText([
-                    e.positionDescription, e.position?.name, e.position?.description,
-                    e.cargo, e.funcao, e.jobTitle, e.cbo, e.department?.name, e.departamento
-                ].filter(Boolean).join(' '));
+            if (!isOpen || ((!employees || employees.length === 0) && (!companyUsers || companyUsers.length === 0))) return [];
+
+            const extractRoles = (item: any): string[] => {
+                const raw: string[] = [];
+                if (typeof item?.role === 'string') raw.push(item.role);
+                if (Array.isArray(item?.roles)) {
+                    item.roles.forEach((r: any) => raw.push(typeof r === 'string' ? r : (r?.name || '')));
+                }
+                if (Array.isArray(item?.userRoles)) {
+                    item.userRoles.forEach((r: any) => raw.push(typeof r === 'string' ? r : (r?.name || '')));
+                }
+                if (Array.isArray(item?.user?.roles)) {
+                    item.user.roles.forEach((r: any) => raw.push(typeof r === 'string' ? r : (r?.name || '')));
+                }
+                return raw.filter(Boolean);
+            };
+
+            const isAllowedSupervisorTextOrCbo = (textRaw: string, cboRaw?: string): boolean => {
+                const cboDigits = String(cboRaw || '').replace(/\D/g, '');
+                if (
+                    cboDigits.startsWith('9101') || // Supervisores de manutenção
+                    cboDigits.startsWith('9102') || // Supervisores de manutenção eletromecânica
+                    cboDigits.startsWith('9109') || // Supervisores de outros trabalhadores de manutenção
+                    cboDigits.startsWith('9144') || // Mecânicos de veículos automotores / diesel
+                    cboDigits.startsWith('9113') || // Mecânicos de manutenção de máquinas
+                    cboDigits.startsWith('9141') ||
+                    cboDigits.startsWith('9142') ||
+                    cboDigits.startsWith('9143') ||
+                    cboDigits.startsWith('2144') || // Engenheiros mecânicos
+                    cboDigits.startsWith('1415') || // Gerentes de operações / manutenção / transportes
+                    cboDigits.startsWith('1416') ||
+                    cboDigits.startsWith('1421')
+                ) {
+                    return true;
+                }
+
+                const pos = normalizeRoleText(textRaw);
+                if (!pos) return false;
+
                 return (
                     pos.includes('encarregad') ||
-                    pos.includes('gestor') ||
-                    pos.includes('mecanic') ||
-                    pos.includes('engenh') ||
-                    pos.includes('gerente') ||
+                    pos.includes('encarreg') ||
+                    /(^|[\s/.-])enc(\.|[\s/.-]|$)/.test(pos) ||
                     pos.includes('supervis') ||
-                    pos.includes('manutenc') ||
+                    /(^|[\s/.-])sup(\.|[\s/.-]|$)/.test(pos) ||
+                    pos.includes('gestor') ||
+                    pos.includes('gestao') ||
+                    pos.includes('gerent') ||
                     pos.includes('coordenad') ||
-                    pos.includes('lider')
+                    /(^|[\s/.-])coord(\.|[\s/.-]|$)/.test(pos) ||
+                    pos.includes('lider') ||
+                    pos.includes('chefe') ||
+                    pos.includes('mestre') ||
+                    pos.includes('diretor') ||
+                    pos.includes('responsavel') ||
+                    pos.includes('engenh') ||
+                    /(^|[\s/.-])eng(\.|[\s/.-]|$)/.test(pos) ||
+                    pos.includes('mecanic') ||
+                    pos.includes('mecan') ||
+                    /mec.{0,3}nic/.test(pos) ||
+                    /(^|[\s/.-])mec(\.|[\s/.-]|$)/.test(pos) ||
+                    pos.includes('manutenc') ||
+                    /(^|[\s/.-])manut(\.|[\s/.-]|$)/.test(pos) ||
+                    pos.includes('oficina')
                 );
             };
-            const matching = employees.filter(isAllowedSupervisorRole);
-            const list = matching.length > 0 ? matching : employees;
-            return list.map((emp: any) => {
-                const empName = emp.name || emp.fullName || 'Colaborador';
-                const pos = emp.positionDescription || emp.position?.name || emp.cargo || emp.funcao || '';
-                const norm = normalizeRoleText(pos);
-                let badge: string | undefined;
-                if (norm.includes('gerente')) badge = 'Gerente';
-                else if (norm.includes('engenh')) badge = 'Eng. Mecânico';
-                else if (norm.includes('encarregad')) badge = 'Encarregado';
-                else if (norm.includes('gestor') || norm.includes('supervis')) badge = 'Gestor / Sup.';
-                else if (norm.includes('mecanic')) badge = 'Mecânico';
 
-                return {
-                    value: emp.id,
-                    label: empName,
-                    subtitle: pos || 'Liderança / Oficina',
-                    badge,
-                    badgeColor: 'bg-purple-950/60 text-purple-300 border-purple-700/50',
-                    keywords: [emp.registrationNumber, emp.cpf, emp.matricula, empName, pos].filter(Boolean) as string[],
-                };
+            const hasAllowedSupervisorRole = (roles: string[]): boolean => {
+                const rolesNorm = normalizeRoleText(roles.join(' '));
+                if (!rolesNorm) return false;
+                return (
+                    rolesNorm.includes('encarregad') ||
+                    rolesNorm.includes('supervis') ||
+                    rolesNorm.includes('gestor') ||
+                    rolesNorm.includes('gerent') ||
+                    rolesNorm.includes('coordenad') ||
+                    rolesNorm.includes('lider') ||
+                    rolesNorm.includes('manutenc') ||
+                    rolesNorm.includes('mecanico') ||
+                    rolesNorm.includes('engenheir')
+                );
+            };
+
+            const getPrimaryPosition = (e: any, linkedUser?: any): string =>
+                e.positionDescription ||
+                e.positionName ||
+                e.position?.name ||
+                e.position?.description ||
+                (typeof e.position === 'string' ? e.position : '') ||
+                e.jobInfo?.position ||
+                e.jobInfo?.function ||
+                e.cargo ||
+                e.funcao ||
+                e.functionName ||
+                e.jobTitle ||
+                e.userPosition ||
+                linkedUser?.position ||
+                '';
+
+            const getSupervisorPriority = (normText: string): number => {
+                if (normText.includes('encarregad') || normText.includes('encarreg') || /(^|[\s/.-])enc(\.|[\s/.-]|$)/.test(normText)) return 5;
+                if (normText.includes('supervis') || normText.includes('gestor') || normText.includes('gerent')) return 4;
+                if (normText.includes('coordenad') || normText.includes('lider') || normText.includes('chefe') || normText.includes('diretor')) return 3;
+                if (normText.includes('engenh')) return 2;
+                if (normText.includes('mecanic') || normText.includes('mecan') || normText.includes('manutenc') || normText.includes('oficina')) return 1;
+                return 0;
+            };
+
+            const getSupervisorBadge = (normText: string): string | undefined => {
+                if (normText.includes('encarregad') || normText.includes('encarreg') || /(^|[\s/.-])enc(\.|[\s/.-]|$)/.test(normText)) return 'Encarregado';
+                if (normText.includes('supervis')) return 'Supervisor';
+                if (normText.includes('gestor')) return 'Gestor';
+                if (normText.includes('gerent')) return 'Gerente';
+                if (normText.includes('coordenad')) return 'Coordenador';
+                if (normText.includes('lider') || normText.includes('chefe')) return 'Líder / Chefe';
+                if (normText.includes('engenh')) return 'Eng. Mecânico';
+                if (normText.includes('mecanic') || normText.includes('mecan') || /(^|[\s/.-])mec(\.|[\s/.-]|$)/.test(normText)) return 'Mecânico';
+                if (normText.includes('manutenc') || normText.includes('oficina')) return 'Manutenção';
+                return undefined;
+            };
+
+            // Índice de usuários vinculados para enriquecer funcionários cujo cargo/perfil esteja no usuário
+            const userById = new Map<string, any>();
+            const userByEmployeeId = new Map<string, any>();
+            const userByCpf = new Map<string, any>();
+            const userByName = new Map<string, any>();
+            (companyUsers || []).forEach((u: any) => {
+                if (u?.id) userById.set(String(u.id).toLowerCase(), u);
+                if (u?.employeeId) userByEmployeeId.set(String(u.employeeId).toLowerCase(), u);
+                const cpfDigits = String(u?.cpf || '').replace(/\D/g, '');
+                if (cpfDigits) userByCpf.set(cpfDigits, u);
+                const nameKey = normalizeRoleText(String(u?.employeeName || u?.name || '').trim());
+                if (nameKey) userByName.set(nameKey, u);
             });
-        }, [isOpen, employees]);
+
+            const matched: Array<{ option: SearchableOption; priority: number }> = [];
+            const seenIds = new Set<string>();
+            const seenNames = new Set<string>();
+
+            const addOptionIfUnique = (
+                id: string,
+                name: string,
+                posLabel: string,
+                combinedNorm: string,
+                extraKeywords: (string | undefined)[],
+                registrationNumber?: string
+            ) => {
+                const cleanName = String(name || '').trim();
+                const idKey = String(id || '').toLowerCase();
+                const nameKey = normalizeRoleText(cleanName);
+                if (!cleanName || !idKey) return;
+                if (seenIds.has(idKey) || seenNames.has(nameKey)) return;
+                seenIds.add(idKey);
+                seenNames.add(nameKey);
+
+                const badge = getSupervisorBadge(combinedNorm);
+                const subtitle = [posLabel || 'Liderança / Manutenção', registrationNumber ? `Mat. ${registrationNumber}` : '']
+                    .filter(Boolean)
+                    .join(' • ');
+
+                matched.push({
+                    priority: getSupervisorPriority(combinedNorm),
+                    option: {
+                        value: id,
+                        label: cleanName,
+                        subtitle,
+                        badge,
+                        badgeColor: 'bg-purple-950/60 text-purple-300 border-purple-700/50',
+                        keywords: [cleanName, posLabel, registrationNumber, ...extraKeywords].filter(Boolean) as string[],
+                    },
+                });
+            };
+
+            (employees || []).forEach((e: any) => {
+                const empName = String(e.name || e.fullName || '').trim();
+                if (!empName || !e.id) return;
+
+                const empCpfDigits = String(e.cpf || '').replace(/\D/g, '');
+                const linkedUser =
+                    (e?.userId ? userById.get(String(e.userId).toLowerCase()) : undefined) ||
+                    (e?.user?.id ? userById.get(String(e.user.id).toLowerCase()) : undefined) ||
+                    userByEmployeeId.get(String(e.id).toLowerCase()) ||
+                    (empCpfDigits ? userByCpf.get(empCpfDigits) : undefined) ||
+                    userByName.get(normalizeRoleText(empName));
+
+                const allTextParts = [
+                    e.positionDescription,
+                    e.positionName,
+                    e.position?.name,
+                    e.position?.description,
+                    typeof e.position === 'string' ? e.position : '',
+                    e.jobInfo?.position,
+                    e.jobInfo?.function,
+                    e.jobInfo?.department,
+                    e.jobInfo?.sector,
+                    e.userPosition,
+                    linkedUser?.position,
+                    e.cargo,
+                    e.funcao,
+                    e.functionName,
+                    e.jobTitle,
+                    e.department?.name,
+                    typeof e.department === 'string' ? e.department : '',
+                    e.departamento,
+                    e.sector?.name,
+                    typeof e.sector === 'string' ? e.sector : '',
+                    e.setor,
+                ].filter(Boolean).join(' ');
+
+                const cboVal = e.cbo || e.position?.cbo || '';
+                const roles = [
+                    ...extractRoles(e),
+                    ...(linkedUser ? extractRoles(linkedUser) : []),
+                ];
+
+                if (isAllowedSupervisorTextOrCbo(allTextParts, cboVal) || hasAllowedSupervisorRole(roles)) {
+                    const primaryPos = getPrimaryPosition(e, linkedUser);
+                    const combinedNorm = normalizeRoleText(`${primaryPos} ${allTextParts} ${roles.join(' ')}`);
+                    addOptionIfUnique(
+                        e.id,
+                        empName,
+                        primaryPos,
+                        combinedNorm,
+                        [e.cpf, e.matricula, allTextParts, ...roles],
+                        e.registrationNumber
+                    );
+                }
+            });
+
+            // Complementa com usuários ativos cujo cargo/perfil seja de supervisão, encarregado, gestão ou mecânica
+            (companyUsers || []).forEach((u: any) => {
+                const uName = String(u.employeeName || u.name || u.username || '').trim();
+                const uId = u.employeeId || u.id;
+                if (!uName || !uId) return;
+                const roles = extractRoles(u);
+                const posText = String(u.position || '').trim();
+                if (isAllowedSupervisorTextOrCbo(posText, '') || hasAllowedSupervisorRole(roles)) {
+                    const combinedNorm = normalizeRoleText(`${posText} ${roles.join(' ')}`);
+                    addOptionIfUnique(
+                        uId,
+                        uName,
+                        posText || getSupervisorBadge(combinedNorm) || 'Manutenção',
+                        combinedNorm,
+                        [u.cpf, ...roles],
+                        u.employeeCode
+                    );
+                }
+            });
+
+            if (matched.length > 0) {
+                return matched
+                    .sort((a, b) => b.priority - a.priority || a.option.label.localeCompare(b.option.label))
+                    .map(m => m.option);
+            }
+
+            // Fallback: se nenhum cargo/departamento estiver preenchido, exibe todos os funcionários para não bloquear a assinatura
+            return (employees || [])
+                .filter((emp: any) => Boolean(emp.id && (emp.name || emp.fullName)))
+                .sort((a: any, b: any) => (a.name || a.fullName || '').localeCompare(b.name || b.fullName || ''))
+                .map((emp: any) => {
+                    const empName = String(emp.name || emp.fullName || 'Colaborador').trim();
+                    const pos = getPrimaryPosition(emp);
+                    return {
+                        value: emp.id,
+                        label: empName,
+                        subtitle: pos || 'Colaborador',
+                        keywords: [emp.registrationNumber, emp.cpf, emp.matricula, empName, pos].filter(Boolean) as string[],
+                    };
+                });
+        }, [isOpen, employees, companyUsers]);
 
         // Opções de Responsável pela Liberação do Veículo (busca da tabela de funcionários com nome, cargo, matrícula e CPF)
         const releaseResponsibleOptions = React.useMemo<SearchableOption[]>(() => {

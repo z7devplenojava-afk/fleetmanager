@@ -900,6 +900,18 @@ const FleetWorkOrdersPage: React.FC<FleetWorkOrdersPageProps> = ({ embedded = fa
                                                                     <FileText className="mr-1 h-3 w-3" />
                                                                     Ver
                                                                 </Button>
+                                                                {order.status === WorkOrderStatus.CANCELLED && (
+                                                                    <Button
+                                                                        variant="destructive"
+                                                                        size="sm"
+                                                                        onClick={() => handleOpenDeleteModal([order.id])}
+                                                                        title="Excluir OS Cancelada"
+                                                                        className="bg-red-600 hover:bg-red-700 text-white h-7 px-2 text-xs font-semibold shrink-0"
+                                                                    >
+                                                                        <Trash2 className="mr-1 h-3 w-3" />
+                                                                        Excluir OS
+                                                                    </Button>
+                                                                )}
                                                                 <DropdownMenu>
                                                                     <DropdownMenuTrigger asChild>
                                                                         <Button variant="ghost" size="sm" className="hover:bg-gray-700 h-7 w-7 p-0 shrink-0 text-gray-300">
@@ -1279,8 +1291,8 @@ const FleetWorkOrdersPage: React.FC<FleetWorkOrdersPageProps> = ({ embedded = fa
                     <div className="py-3 space-y-2">
                         <p className="text-xs text-gray-300">
                             {deleteModalIds.length > 1
-                                ? `Deseja excluir as ${deleteModalIds.length} ordens de serviço selecionadas?`
-                                : 'Deseja excluir esta ordem de serviço?'}
+                                ? `Tem certeza que deseja excluir as ${deleteModalIds.length} ordens de serviço selecionadas?`
+                                : 'Tem certeza que deseja excluir a OS selecionada?'}
                         </p>
                         <div className="bg-red-950/40 border border-red-800/50 rounded-lg p-3">
                             <p className="text-xs text-red-300 font-medium">⚠️ Atenção (RN10):</p>

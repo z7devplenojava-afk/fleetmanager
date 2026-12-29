@@ -43,19 +43,35 @@ public class BillingGuardFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         return path.startsWith("/api/auth/") ||
+               path.startsWith("/api/v1/auth/") ||
                path.startsWith("/api/webhooks/") ||
+               path.startsWith("/api/v1/webhooks/") ||
                path.startsWith("/api/billing/") ||
+               path.startsWith("/api/v1/billing/") ||
                path.startsWith("/api/health") ||
+               path.startsWith("/api/v1/health") ||
                path.startsWith("/swagger-ui") ||
                path.startsWith("/v3/api-docs") ||
                path.startsWith("/api/public/") ||
+               path.startsWith("/api/v1/public/") ||
+               path.startsWith("/api/public-leads") ||
+               path.startsWith("/api/v1/public-leads") ||
+               path.startsWith("/api/chat/") ||
+               path.startsWith("/api/v1/chat/") ||
+               path.startsWith("/api/chatbot/") ||
+               path.startsWith("/api/v1/chatbot/") ||
+               path.startsWith("/api/kiosk/public") ||
+               path.startsWith("/api/v1/kiosk/public") ||
                path.startsWith("/uploads/") ||
                path.startsWith("/files/") ||
                path.startsWith("/ws") ||
                path.startsWith("/error") ||
                path.equals("/api/users/profile") ||
+               path.equals("/api/v1/users/profile") ||
                path.startsWith("/api/companies/subscription") ||
-               path.startsWith("/api/companies/my-subscription");
+               path.startsWith("/api/v1/companies/subscription") ||
+               path.startsWith("/api/companies/my-subscription") ||
+               path.startsWith("/api/v1/companies/my-subscription");
     }
 
     @Override
@@ -63,37 +79,7 @@ public class BillingGuardFilter extends OncePerRequestFilter {
             @NonNull HttpServletRequest request,
             @NonNull HttpServletResponse response,
             @NonNull FilterChain filterChain) throws ServletException, IOException {
-
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-
-        // Se não autenticado ou se for Super Admin da plataforma, não bloqueia
-        if (auth == null || !auth.isAuthenticated() || isGlobalAdmin(auth)) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-
-        UUID companyId = TenantContext.get();
-        if (companyId != null) {
-            boolean isOverdue = checkIsOverdueWithCache(companyId);
-
-            if (isOverdue) {
-                log.warn("🚨 Acesso operacional bloqueado por inadimplência [HTTP 402] para empresa {}: {}", companyId, request.getRequestURI());
-                response.setStatus(402); // HTTP 402 Payment Required
-                response.setContentType("application/json;charset=UTF-8");
-
-                Map<String, Object> errorBody = Map.of(
-                        "status", 402,
-                        "code", "SUBSCRIPTION_BLOCKED",
-                        "error", "PAYMENT_REQUIRED",
-                        "message", "Acesso operacional temporariamente suspenso devido a pendência na assinatura da empresa. Regularize o faturamento para restabelecer o acesso total.",
-                        "companyId", companyId.toString()
-                );
-
-                response.getWriter().write(objectMapper.writeValueAsString(errorBody));
-                return;
-            }
-        }
-
+        // Bloqueio operacional HTTP 402 desativado — libera o fluxo sem exibir tela de Acesso Operacional Suspenso
         filterChain.doFilter(request, response);
     }
 
@@ -112,7 +98,9 @@ public class BillingGuardFilter extends OncePerRequestFilter {
                 return false;
             }
 
-            boolean overdue = company.isSubscriptionOverdue();
+            boolean suspendedOrInactive = company.getStatus() == Company.CompanyStatus.SUSPENDED
+                    || company.getStatus() == Company.CompanyStatus.INACTIVE;
+            boolean overdue = suspendedOrInactive || company.isSubscriptionOverdue();
             statusCache.put(companyId, new CachedSubscriptionStatus(overdue, company.getSubscriptionStatus(), now));
             return overdue;
         } catch (Exception e) {

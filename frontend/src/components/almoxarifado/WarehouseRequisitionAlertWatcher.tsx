@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { isPublicPortalRoute } from '@/components/billing/SubscriptionBlockedModal';
 import { Client } from '@stomp/stompjs';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -122,6 +123,7 @@ function playAttentionChime(isUrgent: boolean): void {
 export const WarehouseRequisitionAlertWatcher: React.FC = () => {
   const { user, empresa } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
 
   const [alertQueue, setAlertQueue] = useState<IncomingRequisitionAlert[]>([]);
@@ -137,9 +139,11 @@ export const WarehouseRequisitionAlertWatcher: React.FC = () => {
     [empresa?.id, user?.companyId]
   );
 
+  const isPublicPage = isPublicPortalRoute(location.pathname);
+
   const eligible = useMemo(
-    () => Boolean(user?.id && activeCompanyId && isWarehouseAlertRecipient(user)),
-    [user, activeCompanyId]
+    () => !isPublicPage && Boolean(user?.id && activeCompanyId && isWarehouseAlertRecipient(user)),
+    [isPublicPage, user, activeCompanyId]
   );
 
   const refreshBellAndCaches = useCallback(async () => {

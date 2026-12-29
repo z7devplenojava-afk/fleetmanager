@@ -24,7 +24,6 @@ if (typeof window !== 'undefined' && window.innerWidth >= 768 && !window.matchMe
 }
 
 import CookieConsent from '@/components/CookieConsent';
-import { SubscriptionBlockedModal } from '@/components/billing/SubscriptionBlockedModal';
 import { WarehouseRequisitionAlertWatcher } from '@/components/almoxarifado/WarehouseRequisitionAlertWatcher';
 
 // Helper function para lazy loading com retry (Vite HMR / ERR_EMPTY_RESPONSE)
@@ -376,7 +375,6 @@ function App() {
                 >
                   <AuthProvider>
                     <EmpresaThemeSync />
-                    <SubscriptionBlockedModal />
                     <WarehouseRequisitionAlertWatcher />
                     <Routes>
                       {/* Portal Público */}
@@ -1870,7 +1868,12 @@ function App() {
                         </ProtectedRoute>
                       } />
 
-                      {/* CRM Comercial */}
+                      {/* CRM Comercial (Módulo Comercial) */}
+                      <Route path="/comercial/crm" element={
+                        <ProtectedRoute requiredPermissions={['LEADS_READ']}>
+                          <CrmKanban />
+                        </ProtectedRoute>
+                      } />
                       <Route path="/crm" element={
                         <ProtectedRoute requiredPermissions={['LEADS_READ']}>
                           <CrmKanban />
@@ -1987,7 +1990,12 @@ function App() {
                         </ProtectedRoute>
                       } />
 
-                      {/* CRM Comercial */}
+                      {/* CRM Comercial (Módulo Comercial) */}
+                      <Route path="/comercial/crm" element={
+                        <ProtectedRoute requiredPermissions={['LEADS_READ']}>
+                          <CrmKanban />
+                        </ProtectedRoute>
+                      } />
                       <Route path="/crm" element={
                         <ProtectedRoute requiredPermissions={['LEADS_READ']}>
                           <CrmKanban />

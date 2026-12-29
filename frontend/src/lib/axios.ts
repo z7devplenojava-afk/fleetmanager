@@ -267,13 +267,8 @@ api.interceptors.response.use(
     }
     const originalRequest = error.config;
 
-    // Tratar HTTP 402 Payment Required (Skill: saas-billing-enforcement)
+    // HTTP 402: bloqueio de tela operacional desativado; apenas rejeita a requisição normalmente
     if (error.response?.status === 402) {
-      const data = error.response?.data;
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('fluxbus:subscription-blocked', { detail: data }));
-      }
-      console.warn('🚨 [axios] 402 Payment Required: Assinatura da empresa suspensa por inadimplência.');
       return Promise.reject(error);
     }
 
