@@ -110,6 +110,25 @@ export interface NfsePreviewResponse {
     netAmount: number;
 }
 
+export interface NfseMunicipalityRule {
+    ibgeCode: string;
+    municipalityName: string;
+    stateUf: string;
+    providerType: string;
+    adnConvenioAtivo: boolean;
+    adnEmissorPublico: boolean;
+    defaultIssRate: number;
+    defaultServiceCode?: string;
+    defaultNbsCode?: string;
+    defaultCIndOp?: string;
+    defaultIbscbsCst?: string;
+    defaultCClassTrib?: string;
+    webserviceHomologacao?: string;
+    webserviceProducao?: string;
+    notes?: string;
+    lastSyncedAt?: string;
+}
+
 export interface NfseConfig {
     companyId: string;
     name: string;
@@ -224,6 +243,29 @@ class NfseService {
 
     async deleteCertificate(id: string): Promise<void> {
         await api.delete(`/api/fiscal/certificados/${id}`);
+    }
+
+    async listMunicipalities(q?: string): Promise<NfseMunicipalityRule[]> {
+        const response = await api.get('/api/fiscal/nfse/municipios', { params: q ? { q } : undefined });
+        return response.data;
+    }
+
+    async resolveMunicipality(ibge: string): Promise<NfseMunicipalityRule> {
+        const response = await api.get(`/api/fiscal/nfse/municipios/${ibge}`);
+        return response.data;
+    }
+
+    async syncMunicipalityAdn(ibge: string, environment = '2'): Promise<{
+        synced: boolean;
+        requiresCertificate?: boolean;
+        httpStatus?: number;
+        message: string;
+        rule: NfseMunicipalityRule;
+    }> {
+        const response = await api.post(`/api/fiscal/nfse/municipios/${ibge}/sync-adn`, null, {
+            params: { environment },
+        });
+        return response.data;
     }
 }
 

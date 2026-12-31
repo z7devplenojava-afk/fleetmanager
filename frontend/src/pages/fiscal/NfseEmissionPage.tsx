@@ -13,6 +13,7 @@ import nfseService, {
     FiscalCertificate,
     NfseConfig,
     NfseCreateRequest,
+    NfseMunicipalityRule,
     NfsePreviewResponse,
     NfseResponse,
 } from '@/services/nfseService';
@@ -151,6 +152,75 @@ const NfseEmissionPage: React.FC = () => {
     const [certificateFile, setCertificateFile] = useState<File | null>(null);
     const [certificatePassword, setCertificatePassword] = useState('');
     const [uploadingCertificate, setUploadingCertificate] = useState(false);
+    const [selectedIbge, setSelectedIbge] = useState<string>('3142304');
+    const [activeMunicipalityRule, setActiveMunicipalityRule] = useState<NfseMunicipalityRule | null>(null);
+    const [syncingAdn, setSyncingAdn] = useState(false);
+
+    const { data: municipalityCatalog = [], refetch: refetchMunicipalities } = useQuery({
+        queryKey: ['nfse-municipality-catalog'],
+        queryFn: () => nfseService.listMunicipalities(),
+        staleTime: 60_000,
+    });
+
+    const handleSelectMunicipality = async (ibge: string, autoApply = true) => {
+        const clean = digits(ibge);
+        setSelectedIbge(clean);
+        if (clean.length !== 7) return;
+        try {
+            const rule = await nfseService.resolveMunicipality(clean);
+            setActiveMunicipalityRule(rule);
+            if (autoApply) {
+                setForm((prev) => ({
+                    ...prev,
+                    issRate: rule.defaultIssRate != null ? String(rule.defaultIssRate) : prev.issRate,
+                    serviceCode: rule.defaultServiceCode || prev.serviceCode,
+                    nbsCode: rule.defaultNbsCode || prev.nbsCode,
+                    ibscbsCIndOp: rule.defaultCIndOp || prev.ibscbsCIndOp,
+                    ibscbsCst: rule.defaultIbscbsCst || prev.ibscbsCst,
+                    ibscbsCClassTrib: rule.defaultCClassTrib || prev.ibscbsCClassTrib,
+                }));
+                toast({
+                    title: `Regras de ${rule.municipalityName}/${rule.stateUf} aplicadas`,
+                    description: `Provedor: ${rule.providerType} • ISS ${rule.defaultIssRate}% • NBS ${rule.defaultNbsCode || '—'}`,
+                });
+            }
+        } catch (err: any) {
+            toast({
+                title: 'Erro ao consultar município',
+                description: err?.response?.data?.message || err?.message,
+                variant: 'destructive',
+            });
+        }
+    };
+
+    const handleSyncMunicipalityAdn = async () => {
+        const clean = digits(selectedIbge);
+        if (clean.length !== 7) {
+            toast({ title: 'Informe um código IBGE de 7 dígitos', variant: 'destructive' });
+            return;
+        }
+        setSyncingAdn(true);
+        try {
+            const res = await nfseService.syncMunicipalityAdn(clean, config?.ambiente === '1' ? '1' : '2');
+            if (res.rule) {
+                setActiveMunicipalityRule(res.rule);
+            }
+            await refetchMunicipalities();
+            toast({
+                title: res.synced ? 'ADN sincronizado com sucesso' : 'Usando regra local do município',
+                description: res.message,
+                variant: res.synced ? undefined : 'destructive',
+            });
+        } catch (err: any) {
+            toast({
+                title: 'Falha ao sincronizar com o ADN',
+                description: err?.response?.data?.message || err?.message,
+                variant: 'destructive',
+            });
+        } finally {
+            setSyncingAdn(false);
+        }
+    };
 
     const { data: invoices = [], isLoading, refetch } = useQuery({
         queryKey: ['nfseInvoices'],
@@ -556,6 +626,83 @@ const NfseEmissionPage: React.FC = () => {
             subtitle="Integração direta com a SEFIN Nacional — DPS assinada com certificado A1"
         >
             <div className="space-y-6">
+                {/* Roteador Municipal Automático (ADN / Prefeituras) */}
+                <Card className="bg-seguranca-graphite border-gray-600">
+                    <CardHeader className="pb-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <CardTitle className="text-sm text-white flex items-center gap-2">
+                                    <Building2 className="h-4 w-4 text-seguranca-yellow" />
+                                    Roteador Municipal Automático (ADN / Prefeituras)
+                                </CardTitle>
+                                <CardDescription className="text-xs text-gray-400">
+                                    Selecione o município do prestador (ou digite o código IBGE) para carregar automaticamente o provedor, alíquota de ISS, NBS e parâmetros IBS/CBS.
+                                </CardDescription>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    value={selectedIbge}
+                                    onChange={(e) => setSelectedIbge(digits(e.target.value).slice(0, 7))}
+                                    placeholder="IBGE 7 dígitos"
+                                    className="w-32 h-8 text-xs bg-seguranca-black border-gray-700 text-white"
+                                />
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleSelectMunicipality(selectedIbge, true)}
+                                    className="h-8 text-xs border-seguranca-yellow/60 text-seguranca-yellow hover:bg-seguranca-yellow/10"
+                                >
+                                    Aplicar Regras
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={handleSyncMunicipalityAdn}
+                                    disabled={syncingAdn}
+                                    className="h-8 text-xs border-emerald-500/60 text-emerald-300 hover:bg-emerald-950/40"
+                                >
+                                    <RefreshCw className={`h-3.5 w-3.5 mr-1 ${syncingAdn ? 'animate-spin' : ''}`} />
+                                    {syncingAdn ? 'Sincronizando...' : 'Sincronizar ADN'}
+                                </Button>
+                            </div>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="pt-1 space-y-2">
+                        <div className="flex flex-wrap gap-1.5">
+                            {municipalityCatalog.map((m) => (
+                                <Button
+                                    key={m.ibgeCode}
+                                    type="button"
+                                    size="sm"
+                                    variant={selectedIbge === m.ibgeCode ? 'default' : 'outline'}
+                                    onClick={() => handleSelectMunicipality(m.ibgeCode, true)}
+                                    className="h-7 px-2.5 text-[11px] rounded-lg"
+                                >
+                                    {m.municipalityName}/{m.stateUf}
+                                </Button>
+                            ))}
+                        </div>
+                        {activeMunicipalityRule && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs bg-seguranca-black/50 border border-gray-700/80 rounded-lg px-3 py-2">
+                                <Badge className={activeMunicipalityRule.adnConvenioAtivo ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'}>
+                                    {activeMunicipalityRule.providerType}
+                                </Badge>
+                                <span className="text-gray-200 font-medium">
+                                    {activeMunicipalityRule.municipalityName}/{activeMunicipalityRule.stateUf} (IBGE {activeMunicipalityRule.ibgeCode})
+                                </span>
+                                <span className="text-gray-400">• ISS: <strong className="text-white">{activeMunicipalityRule.defaultIssRate}%</strong></span>
+                                <span className="text-gray-400">• NBS: <strong className="text-white">{activeMunicipalityRule.defaultNbsCode || '—'}</strong></span>
+                                <span className="text-gray-400">• cClassTrib: <strong className="text-white">{activeMunicipalityRule.defaultCClassTrib || '—'}</strong></span>
+                                {activeMunicipalityRule.notes && (
+                                    <span className="text-[11px] text-gray-400 w-full mt-0.5">{activeMunicipalityRule.notes}</span>
+                                )}
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
                     <Card className="bg-seguranca-graphite border-gray-600">
                         <CardHeader className="pb-2">

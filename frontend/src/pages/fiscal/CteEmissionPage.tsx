@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import cteService, { CteEmissionRequest, CteResponse } from '@/services/cteService';
+import cteService, { CteEmissionRequest, CteLocalPreviewRequest, CteLocalPreviewResponse, CteResponse } from '@/services/cteService';
 import nfseService from '@/services/nfseService';
 import {
     AlertTriangle,
@@ -132,6 +132,11 @@ const CteEmissionPage: React.FC = () => {
     const [emitting, setEmitting] = useState(false);
     const [busyId, setBusyId] = useState<string | null>(null);
     const [defaultsLoaded, setDefaultsLoaded] = useState(false);
+    const [cteModel, setCteModel] = useState<'67' | '57'>('67');
+    const [includeIbscbs, setIncludeIbscbs] = useState<boolean>(true);
+    const [testingLocal, setTestingLocal] = useState(false);
+    const [generatingPreviewPdf, setGeneratingPreviewPdf] = useState(false);
+    const [localPreview, setLocalPreview] = useState<CteLocalPreviewResponse | null>(null);
 
     const { data: ctes = [], isLoading, refetch } = useQuery({
         queryKey: ['cteDocuments'],
@@ -203,6 +208,62 @@ const CteEmissionPage: React.FC = () => {
         icmsRate: numberOrUndefined(form.icmsRate),
         notes: form.notes.trim() || undefined,
     });
+
+    const buildLocalPreviewPayload = (): CteLocalPreviewRequest => ({
+        ...buildPayload(),
+        model: cteModel,
+        environment: '2',
+        includeIbscbs,
+        ibscbsCst: '000',
+        ibscbsCClassTrib: '000001',
+        ibsUfRate: 0.05,
+        ibsMunRate: 0.05,
+        cbsRate: 0.90,
+    });
+
+    const handleTestLocal = async () => {
+        setTestingLocal(true);
+        try {
+            const res = await cteService.previewLocal(buildLocalPreviewPayload());
+            setLocalPreview(res);
+            toast({
+                title: res.schemaValid ? 'Teste Local Aprovado (XSD v4.00)' : 'Teste Local com avisos XSD',
+                description: res.schemaValid
+                    ? `${res.modelLabel} validado localmente sem envio à SEFAZ.`
+                    : res.validationMessages[0] || 'Verifique os detalhes da validação XSD.',
+                variant: res.schemaValid ? undefined : 'destructive',
+            });
+        } catch (error: any) {
+            toast({ title: 'Erro no teste local', description: errorMessage(error), variant: 'destructive' });
+        } finally {
+            setTestingLocal(false);
+        }
+    };
+
+    const handleDownloadPreviewXml = () => {
+        if (!localPreview?.xml) return;
+        const blob = new Blob([localPreview.xml], { type: 'application/xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `cte-previa-mod-${localPreview.model}-${localPreview.accessKey.slice(-8)}.xml`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+    };
+
+    const handleGeneratePreviewPdf = async () => {
+        setGeneratingPreviewPdf(true);
+        try {
+            const blob = await cteService.previewPdf(buildLocalPreviewPayload());
+            const url = URL.createObjectURL(blob);
+            window.open(url, '_blank');
+            toast({ title: 'PDF Prévia (DACTE) gerado', description: 'Documento de teste local sem valor fiscal aberto em nova aba.' });
+        } catch (error: any) {
+            toast({ title: 'Erro ao gerar PDF prévia', description: errorMessage(error), variant: 'destructive' });
+        } finally {
+            setGeneratingPreviewPdf(false);
+        }
+    };
 
     const handleEmit = async () => {
         if (!form.senderName || !form.recipientName || !form.cargoDescription || !form.freightValue) {
@@ -427,6 +488,108 @@ const CteEmissionPage: React.FC = () => {
                                         <div><Label>Valor do frete (R$) *</Label><Input type="number" step="0.01" value={form.freightValue} onChange={(e) => setField('freightValue', e.target.value)} /></div>
                                         <div className="md:col-span-3"><Label>Observações</Label><Textarea rows={2} value={form.notes} onChange={(e) => setField('notes', e.target.value)} /></div>
                                     </div>
+                                </div>
+
+                                <div className="rounded-xl border border-amber-500/40 bg-amber-950/20 p-4 space-y-3">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <div>
+                                            <div className="text-sm font-semibold text-amber-300">
+                                                Etapa 1 — Teste Local (XML + Validação XSD + PDF DACTE sem enviar à SEFAZ)
+                                            </div>
+                                            <p className="text-xs text-gray-300">
+                                                Escolha o modelo (67 para Fretamento/Passageiros ou 57 para Cargas) e valide XML, IBS/CBS e PDF localmente antes da homologação.
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={cteModel === '67' ? 'default' : 'outline'}
+                                                onClick={() => setCteModel('67')}
+                                                className="h-8 text-xs"
+                                            >
+                                                Modelo 67 — CT-e OS (Passageiros)
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={cteModel === '57' ? 'default' : 'outline'}
+                                                onClick={() => setCteModel('57')}
+                                                className="h-8 text-xs"
+                                            >
+                                                Modelo 57 — CT-e (Cargas)
+                                            </Button>
+                                            <label className="flex items-center gap-1.5 text-xs text-emerald-300 cursor-pointer pl-2">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={includeIbscbs}
+                                                    onChange={(e) => setIncludeIbscbs(e.target.checked)}
+                                                />
+                                                Incluir IBS/CBS (LC 214)
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={handleTestLocal}
+                                            disabled={testingLocal}
+                                            className="border-amber-500/60 text-amber-300 hover:bg-amber-950/40"
+                                        >
+                                            {testingLocal ? <Loader2 className="mr-2 animate-spin" size={16} /> : <CheckCircle2 className="mr-2" size={16} />}
+                                            Testar Localmente (Validar XML / XSD)
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={handleGeneratePreviewPdf}
+                                            disabled={generatingPreviewPdf}
+                                            className="border-emerald-500/60 text-emerald-300 hover:bg-emerald-950/40"
+                                        >
+                                            {generatingPreviewPdf ? <Loader2 className="mr-2 animate-spin" size={16} /> : <FileSignature className="mr-2" size={16} />}
+                                            Visualizar PDF Prévia (DACTE)
+                                        </Button>
+                                        {localPreview && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                onClick={handleDownloadPreviewXml}
+                                                className="border-blue-500/60 text-blue-300 hover:bg-blue-950/40"
+                                            >
+                                                <FileDown className="mr-2" size={16} />
+                                                Baixar XML Prévia
+                                            </Button>
+                                        )}
+                                    </div>
+                                    {localPreview && (
+                                        <div className="rounded-lg bg-seguranca-black/70 border border-gray-700 p-3 space-y-1.5 text-xs">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Badge className={localPreview.schemaValid ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'}>
+                                                    {localPreview.schemaValid ? 'XSD v4.00 APROVADO' : 'PENDÊNCIAS XSD'}
+                                                </Badge>
+                                                <span className="text-white font-semibold">{localPreview.modelLabel}</span>
+                                                <span className="text-gray-400">• Autorizador: {localPreview.sefazEndpoint.authorizer} ({localPreview.sefazEndpoint.environmentLabel})</span>
+                                            </div>
+                                            <div className="font-mono text-[11px] text-gray-300 break-all">
+                                                Chave simulada: {localPreview.accessKey}
+                                            </div>
+                                            <div className="flex flex-wrap gap-4 text-gray-300 pt-1">
+                                                <span>ICMS: <strong className="text-white">{money(localPreview.taxSimulation.icmsAmount)}</strong></span>
+                                                <span>IBS UF: <strong className="text-emerald-300">{money(localPreview.taxSimulation.ibsUfAmount)}</strong></span>
+                                                <span>IBS Mun: <strong className="text-emerald-300">{money(localPreview.taxSimulation.ibsMunAmount)}</strong></span>
+                                                <span>CBS: <strong className="text-emerald-300">{money(localPreview.taxSimulation.cbsAmount)}</strong></span>
+                                                <span>Motor: <strong className="text-amber-300">{localPreview.taxSimulation.engine}</strong></span>
+                                            </div>
+                                            {!localPreview.schemaValid && localPreview.validationMessages.length > 0 && (
+                                                <ul className="list-disc pl-4 text-red-300 pt-1">
+                                                    {localPreview.validationMessages.slice(0, 5).map((m, idx) => (
+                                                        <li key={idx}>{m}</li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div className="flex flex-wrap gap-3">

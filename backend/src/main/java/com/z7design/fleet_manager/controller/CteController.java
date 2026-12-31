@@ -4,6 +4,8 @@ import com.z7design.fleet_manager.dto.fiscal.CteEmissionDtos.CteCancelRequest;
 import com.z7design.fleet_manager.dto.fiscal.CteEmissionDtos.CteEmissionRequest;
 import com.z7design.fleet_manager.dto.fiscal.FiscalEmissionDtos.CteResponse;
 import com.z7design.fleet_manager.dto.fiscal.FiscalEmissionDtos.GeneratedFiscalFile;
+import com.z7design.fleet_manager.fiscal.CteSefazEndpointRegistry;
+import com.z7design.fleet_manager.service.CteLocalTestService;
 import com.z7design.fleet_manager.service.ElectronicCteService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -35,6 +38,37 @@ public class CteController {
                     + "'ROLE_SUPER_ADMIN','ROLE_ADMIN','ROLE_FINANCEIRO','ROLE_COMPANY_ADMIN','ROLE_FLEX_ADMIN')";
 
     private final ElectronicCteService cteService;
+    private final CteLocalTestService cteLocalTestService;
+    private final CteSefazEndpointRegistry endpointRegistry;
+
+    @GetMapping("/cte/sefaz-endpoints")
+    @PreAuthorize(FINANCE_ROLES)
+    public ResponseEntity<CteSefazEndpointRegistry.SefazEndpointInfo> sefazEndpoints(
+            @RequestParam(value = "uf", defaultValue = "MG") String uf,
+            @RequestParam(value = "model", defaultValue = "67") String model,
+            @RequestParam(value = "environment", defaultValue = "2") String environment) {
+        return ResponseEntity.ok(endpointRegistry.resolve(uf, model, environment));
+    }
+
+    @PostMapping("/cte/preview-local")
+    @PreAuthorize(FINANCE_ROLES)
+    public ResponseEntity<CteLocalTestService.CteLocalPreviewResponse> previewLocal(
+            @RequestBody CteLocalTestService.CteLocalPreviewRequest request) {
+        log.info("POST /api/fiscal/cte/preview-local - teste local CT-e modelo {}", request.model());
+        return ResponseEntity.ok(cteLocalTestService.previewLocal(request));
+    }
+
+    @PostMapping(value = "/cte/preview-pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @PreAuthorize(FINANCE_ROLES)
+    public ResponseEntity<byte[]> previewPdf(
+            @RequestBody CteLocalTestService.CteLocalPreviewRequest request) {
+        byte[] pdf = cteLocalTestService.generatePreviewPdf(request);
+        String filename = "dacte-previa-modelo-" + ("67".equals(request.model()) ? "67-OS" : "57") + ".pdf";
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
+                .body(pdf);
+    }
 
     @GetMapping("/cte")
     @PreAuthorize(FINANCE_ROLES)

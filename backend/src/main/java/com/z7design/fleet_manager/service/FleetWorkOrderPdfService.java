@@ -159,9 +159,11 @@ public class FleetWorkOrderPdfService {
         }
         String vtUpper = vType.toUpperCase();
 
+        boolean isPreventiva = order.getMaintenanceType() == FleetWorkOrder.MaintenanceType.PREVENTIVA;
+
         String activeModel = (templateModelOverride != null && !templateModelOverride.isBlank())
                 ? templateModelOverride.trim().toUpperCase()
-                : (order.getPreventiveModel() != null && !order.getPreventiveModel().isBlank()
+                : (isPreventiva && order.getPreventiveModel() != null && !order.getPreventiveModel().isBlank()
                         ? order.getPreventiveModel().trim().toUpperCase()
                         : "MODELO_1");
 
@@ -176,8 +178,10 @@ public class FleetWorkOrderPdfService {
             }
         }
 
-        boolean isResumido = "MODELO_RESUMIDO".equals(activeModel) || "MODELO_2".equals(activeModel)
-                || "RESUMIDO".equals(activeModel);
+        // Template Modelo 2 (Checklist Preventivo Resumido) só deve ser usado para OS PREVENTIVA ou checklist em branco explícito
+        boolean isResumido = (isPreventiva || blankChecklist)
+                && ("MODELO_RESUMIDO".equals(activeModel) || "MODELO_2".equals(activeModel)
+                        || "RESUMIDO".equals(activeModel));
 
         PDF_CACHE.clear();
 
@@ -633,68 +637,109 @@ public class FleetWorkOrderPdfService {
         data.put("modeloLabel", modeloLabel);
 
         try {
-            boolean useStoredChecklist = order.getChecklistItems() != null && !order.getChecklistItems().isEmpty();
-            if (useStoredChecklist && isResumidoActive) {
-                boolean hasResumidoItems = order.getChecklistItems().stream()
-                        .anyMatch(ci -> ci.getChecklistItem() != null
-                                && ("MODELO_2".equalsIgnoreCase(ci.getChecklistItem().getTemplateModel())
-                                        || "MODELO_RESUMIDO"
-                                                .equalsIgnoreCase(ci.getChecklistItem().getTemplateModel())));
-                if (!hasResumidoItems) {
-                    useStoredChecklist = false;
-                }
-            } else if (useStoredChecklist && !isResumidoActive) {
-                if (isVan) {
-                    boolean hasBusItems = order.getChecklistItems().stream()
-                            .anyMatch(ci -> ci.getChecklistItem() != null && "BUS".equalsIgnoreCase(ci.getChecklistItem().getVehicleTypeApplicable()));
-                    if (hasBusItems) {
-                        useStoredChecklist = false;
-                    }
-                } else {
-                    boolean hasVanItems = order.getChecklistItems().stream()
-                            .anyMatch(ci -> ci.getChecklistItem() != null && "VAN".equalsIgnoreCase(ci.getChecklistItem().getVehicleTypeApplicable()));
-                    if (hasVanItems) {
-                        useStoredChecklist = false;
-                    }
-                }
-            }
+            boolean isPreventivaOrder = order.getMaintenanceType() == com.z7design.fleet_manager.model.FleetWorkOrder.MaintenanceType.PREVENTIVA;
 
-            if (useStoredChecklist) {
-                for (com.z7design.fleet_manager.model.FleetWorkOrderChecklist cItem : order.getChecklistItems()) {
-                    if (cItem == null)
-                        continue;
-                    Map<String, Object> cMap = new HashMap<>();
-                    String desc = "";
-                    String cat = "GERAL";
-                    if (cItem.getChecklistItem() != null) {
-                        desc = cItem.getChecklistItem().getDescricao() != null ? cItem.getChecklistItem().getDescricao()
-                                : "";
-                        cat = cItem.getChecklistItem().getCategoria() != null ? cItem.getChecklistItem().getCategoria()
-                                : "GERAL";
+            // Somente OS PREVENTIVA (ou impressão em branco) exibe checklist preventivo no PDF.
+            // Se a OS foi alterada para CORRETIVA (ou outro tipo), o PDF segue o layout do tipo atual sem checklist preventivo.
+            if (isPreventivaOrder || blankChecklist) {
+                boolean useStoredChecklist = order.getChecklistItems() != null && !order.getChecklistItems().isEmpty();
+                if (useStoredChecklist && isResumidoActive) {
+                    boolean hasResumidoItems = order.getChecklistItems().stream()
+                            .anyMatch(ci -> ci.getChecklistItem() != null
+                                    && ("MODELO_2".equalsIgnoreCase(ci.getChecklistItem().getTemplateModel())
+                                            || "MODELO_RESUMIDO"
+                                                    .equalsIgnoreCase(ci.getChecklistItem().getTemplateModel())));
+                    if (!hasResumidoItems) {
+                        useStoredChecklist = false;
                     }
-                    cMap.put("itemDescricao", desc);
-                    cMap.put("itemCode", extractItemCode(desc));
-                    cMap.put("itemLabel", extractItemLabel(desc));
-                    cMap.put("categoria", cat);
-                    cMap.put("situacao", blankChecklist ? "BLANK"
-                            : (cItem.getSituacao() != null ? cItem.getSituacao().name() : "BLANK"));
-                    cMap.put("observacao", blankChecklist ? null : cItem.getObservacao());
-                    cMap.put("reparoRealizado", blankChecklist ? null : cItem.getReparoRealizado());
-                    cMap.put("quantidadePecas", blankChecklist ? null : cItem.getQuantidadePecas());
-                    cMap.put("valorPeca", blankChecklist ? null : cItem.getValorPeca());
-                    checklistData.add(cMap);
+                } else if (useStoredChecklist && !isResumidoActive) {
+                    if (isVan) {
+                        boolean hasBusItems = order.getChecklistItems().stream()
+                                .anyMatch(ci -> ci.getChecklistItem() != null && "BUS".equalsIgnoreCase(ci.getChecklistItem().getVehicleTypeApplicable()));
+                        if (hasBusItems) {
+                            useStoredChecklist = false;
+                        }
+                    } else {
+                        boolean hasVanItems = order.getChecklistItems().stream()
+                                .anyMatch(ci -> ci.getChecklistItem() != null && "VAN".equalsIgnoreCase(ci.getChecklistItem().getVehicleTypeApplicable()));
+                        if (hasVanItems) {
+                            useStoredChecklist = false;
+                        }
+                    }
                 }
-            } else if (isResumidoActive && checklistItemRepository != null) {
-                var items = checklistItemRepository.findByTemplateModelAndAtivoTrueOrderByOrdemAsc("MODELO_RESUMIDO");
-                if (items.isEmpty()) {
-                    items = checklistItemRepository.findByTemplateModelAndAtivoTrueOrderByOrdemAsc("MODELO_2");
-                }
-                String defaultSituacao = blankChecklist ? "BLANK"
-                        : (order.getStatus() == com.z7design.fleet_manager.model.FleetWorkOrder.WorkOrderStatus.COMPLETED
-                                ? "OK"
-                                : "BLANK");
-                if (!items.isEmpty()) {
-                    for (var m : items) {
+
+                if (useStoredChecklist) {
+                    for (com.z7design.fleet_manager.model.FleetWorkOrderChecklist cItem : order.getChecklistItems()) {
+                        if (cItem == null)
+                            continue;
+                        Map<String, Object> cMap = new HashMap<>();
+                        String desc = "";
+                        String cat = "GERAL";
+                        if (cItem.getChecklistItem() != null) {
+                            desc = cItem.getChecklistItem().getDescricao() != null ? cItem.getChecklistItem().getDescricao()
+                                    : "";
+                            cat = cItem.getChecklistItem().getCategoria() != null ? cItem.getChecklistItem().getCategoria()
+                                    : "GERAL";
+                        }
+                        cMap.put("itemDescricao", desc);
+                        cMap.put("itemCode", extractItemCode(desc));
+                        cMap.put("itemLabel", extractItemLabel(desc));
+                        cMap.put("categoria", cat);
+                        cMap.put("situacao", blankChecklist ? "BLANK"
+                                : (cItem.getSituacao() != null ? cItem.getSituacao().name() : "BLANK"));
+                        cMap.put("observacao", blankChecklist ? null : cItem.getObservacao());
+                        cMap.put("reparoRealizado", blankChecklist ? null : cItem.getReparoRealizado());
+                        cMap.put("quantidadePecas", blankChecklist ? null : cItem.getQuantidadePecas());
+                        cMap.put("valorPeca", blankChecklist ? null : cItem.getValorPeca());
+                        checklistData.add(cMap);
+                    }
+                } else if (isResumidoActive && checklistItemRepository != null) {
+                    var items = checklistItemRepository.findByTemplateModelAndAtivoTrueOrderByOrdemAsc("MODELO_RESUMIDO");
+                    if (items.isEmpty()) {
+                        items = checklistItemRepository.findByTemplateModelAndAtivoTrueOrderByOrdemAsc("MODELO_2");
+                    }
+                    String defaultSituacao = blankChecklist ? "BLANK"
+                            : (order.getStatus() == com.z7design.fleet_manager.model.FleetWorkOrder.WorkOrderStatus.COMPLETED
+                                    ? "OK"
+                                    : "BLANK");
+                    if (!items.isEmpty()) {
+                        for (var m : items) {
+                            String desc = m.getDescricao() != null ? m.getDescricao() : "";
+                            Map<String, Object> cMap = new HashMap<>();
+                            cMap.put("itemDescricao", desc);
+                            cMap.put("itemCode", extractItemCode(desc));
+                            cMap.put("itemLabel", extractItemLabel(desc));
+                            cMap.put("categoria", m.getCategoria() != null ? m.getCategoria() : "GERAL");
+                            cMap.put("situacao", defaultSituacao);
+                            cMap.put("observacao", null);
+                            cMap.put("reparoRealizado", null);
+                            checklistData.add(cMap);
+                        }
+                    } else {
+                        for (var r : PreventiveResumidoChecklist.ITEMS) {
+                            Map<String, Object> cMap = new HashMap<>();
+                            cMap.put("itemDescricao", r.getDescricao());
+                            cMap.put("itemCode", r.getItemCode());
+                            cMap.put("itemLabel", extractItemLabel(r.getDescricao()));
+                            cMap.put("categoria", r.getCategoria());
+                            cMap.put("situacao", defaultSituacao);
+                            cMap.put("observacao", null);
+                            cMap.put("reparoRealizado", null);
+                            checklistData.add(cMap);
+                        }
+                    }
+                } else if (checklistItemRepository != null) {
+                    String defaultSituacao = blankChecklist ? "BLANK"
+                            : (order.getStatus() == com.z7design.fleet_manager.model.FleetWorkOrder.WorkOrderStatus.COMPLETED
+                                    ? "OK"
+                                    : "BLANK");
+                    List<String> targetTypes = isVan ? List.of("VAN", "ALL")
+                            : (isMicro ? List.of("MINIBUS", "MICRO", "BUS", "ALL") : List.of("BUS", "ALL"));
+                    var masterItems = checklistItemRepository
+                            .findByVehicleTypeApplicableInAndAtivoTrueOrderByOrdemAsc(targetTypes);
+                    for (var m : masterItems) {
+                        if ("MODELO_2".equalsIgnoreCase(m.getTemplateModel()) || "MODELO_RESUMIDO".equalsIgnoreCase(m.getTemplateModel()))
+                            continue;
                         String desc = m.getDescricao() != null ? m.getDescricao() : "";
                         Map<String, Object> cMap = new HashMap<>();
                         cMap.put("itemDescricao", desc);
@@ -706,43 +751,20 @@ public class FleetWorkOrderPdfService {
                         cMap.put("reparoRealizado", null);
                         checklistData.add(cMap);
                     }
-                } else {
-                    for (var r : PreventiveResumidoChecklist.ITEMS) {
-                        Map<String, Object> cMap = new HashMap<>();
-                        cMap.put("itemDescricao", r.getDescricao());
-                        cMap.put("itemCode", r.getItemCode());
-                        cMap.put("itemLabel", extractItemLabel(r.getDescricao()));
-                        cMap.put("categoria", r.getCategoria());
-                        cMap.put("situacao", defaultSituacao);
-                        cMap.put("observacao", null);
-                        cMap.put("reparoRealizado", null);
-                        checklistData.add(cMap);
+                    // Fallback universal: garante checklist preventivo para qualquer tipo de veículo (ônibus, van, micro, utilitário)
+                    if (checklistData.isEmpty()) {
+                        for (var r : PreventiveResumidoChecklist.ITEMS) {
+                            Map<String, Object> cMap = new HashMap<>();
+                            cMap.put("itemDescricao", r.getDescricao());
+                            cMap.put("itemCode", r.getItemCode());
+                            cMap.put("itemLabel", extractItemLabel(r.getDescricao()));
+                            cMap.put("categoria", r.getCategoria());
+                            cMap.put("situacao", defaultSituacao);
+                            cMap.put("observacao", null);
+                            cMap.put("reparoRealizado", null);
+                            checklistData.add(cMap);
+                        }
                     }
-                }
-            } else if ((order
-                    .getMaintenanceType() == com.z7design.fleet_manager.model.FleetWorkOrder.MaintenanceType.PREVENTIVA
-                    || blankChecklist) && checklistItemRepository != null) {
-                String defaultSituacao = blankChecklist ? "BLANK"
-                        : (order.getStatus() == com.z7design.fleet_manager.model.FleetWorkOrder.WorkOrderStatus.COMPLETED
-                                ? "OK"
-                                : "BLANK");
-                List<String> targetTypes = isVan ? List.of("VAN", "ALL")
-                        : (isMicro ? List.of("MINIBUS", "MICRO", "BUS", "ALL") : List.of("BUS", "ALL"));
-                var masterItems = checklistItemRepository
-                        .findByVehicleTypeApplicableInAndAtivoTrueOrderByOrdemAsc(targetTypes);
-                for (var m : masterItems) {
-                    if ("MODELO_2".equalsIgnoreCase(m.getTemplateModel()) || "MODELO_RESUMIDO".equalsIgnoreCase(m.getTemplateModel()))
-                        continue;
-                    String desc = m.getDescricao() != null ? m.getDescricao() : "";
-                    Map<String, Object> cMap = new HashMap<>();
-                    cMap.put("itemDescricao", desc);
-                    cMap.put("itemCode", extractItemCode(desc));
-                    cMap.put("itemLabel", extractItemLabel(desc));
-                    cMap.put("categoria", m.getCategoria() != null ? m.getCategoria() : "GERAL");
-                    cMap.put("situacao", defaultSituacao);
-                    cMap.put("observacao", null);
-                    cMap.put("reparoRealizado", null);
-                    checklistData.add(cMap);
                 }
             }
         } catch (Exception e) {

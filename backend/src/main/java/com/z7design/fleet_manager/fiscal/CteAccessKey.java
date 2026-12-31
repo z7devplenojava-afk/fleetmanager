@@ -29,13 +29,18 @@ public final class CteAccessKey {
     }
 
     public static String generate(String state, LocalDateTime emission, String cnpj, String series, String number) {
+        return generate(state, emission, cnpj, "57", series, number);
+    }
+
+    public static String generate(String state, LocalDateTime emission, String cnpj, String model, String series, String number) {
         String cUf = ufCode(state);
         String aamm = String.format("%02d%02d", emission.getYear() % 100, emission.getMonthValue());
         String cnpjDigits = digits(cnpj, 14);
+        String mod = "67".equals(model) ? "67" : "57";
         String serie = leftPad(digits(series, 3), 3);
         String nCt = leftPad(digits(number, 9), 9);
         String cCt = String.format("%08d", ThreadLocalRandom.current().nextInt(100_000_000));
-        String base = cUf + aamm + cnpjDigits + "57" + serie + nCt + "1" + cCt;
+        String base = cUf + aamm + cnpjDigits + mod + serie + nCt + "1" + cCt;
         if (base.length() != 43) {
             throw new IllegalStateException("Base da chave do CT-e com tamanho inválido: " + base.length());
         }

@@ -93,6 +93,9 @@ public class FleetWorkOrderService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.z7design.fleet_manager.repository.SupplierRepository supplierRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private UserCompanyResolver userCompanyResolver;
+
     private boolean isUserDriver(com.z7design.fleet_manager.model.User user) {
         if (user == null || user.getRoles() == null) return false;
         return user.getRoles().stream()
@@ -267,7 +270,16 @@ public class FleetWorkOrderService {
 
     @Transactional(readOnly = true)
     public List<FleetWorkOrderDTO> getAll() {
+        UUID tenantId = TenantContext.get();
+        if (tenantId == null && userCompanyResolver != null) {
+            tenantId = userCompanyResolver.resolveCurrentCompanyId();
+        }
+        if (tenantId == null) {
+            return java.util.Collections.emptyList();
+        }
+        final UUID effectiveTenantId = tenantId;
         return repository.findAll().stream()
+                .filter(o -> effectiveTenantId.equals(o.getCompanyId()))
                 .map(this::toDTO)
                 .collect(Collectors.toList());
     }
@@ -278,7 +290,16 @@ public class FleetWorkOrderService {
         if (garageId == null) {
             return getAll();
         }
+        UUID tenantId = TenantContext.get();
+        if (tenantId == null && userCompanyResolver != null) {
+            tenantId = userCompanyResolver.resolveCurrentCompanyId();
+        }
+        if (tenantId == null) {
+            return java.util.Collections.emptyList();
+        }
+        final UUID effectiveTenantId = tenantId;
         return repository.findAll().stream()
+                .filter(o -> effectiveTenantId.equals(o.getCompanyId()))
                 .filter(o -> o.getGarage() != null && garageId.equals(o.getGarage().getId()))
                 .map(this::toDTO)
                 .collect(Collectors.toList());
@@ -728,6 +749,7 @@ public class FleetWorkOrderService {
                 ? new java.util.HashSet<>(dto.getClearedFields())
                 : java.util.Collections.emptySet();
 
+        FleetWorkOrder.MaintenanceType previousType = entity.getMaintenanceType();
         if (dto.getMaintenanceType() != null) entity.setMaintenanceType(dto.getMaintenanceType());
         if (dto.getPriority() != null) entity.setPriority(dto.getPriority());
         if (cleared.contains("mechanic")) {
@@ -920,9 +942,36 @@ public class FleetWorkOrderService {
             updateItems(entity, dto.getItems());
         }
 
-        // Atualiza respostas de checklist se fornecidos com reconciliação in-place
-        if (dto.getChecklistItems() != null) {
-            updateChecklistItems(entity, dto.getChecklistItems());
+        // Atualiza respostas de checklist e sincroniza conforme o Tipo de Manutenção atual
+        if (entity.getMaintenanceType() != FleetWorkOrder.MaintenanceType.PREVENTIVA) {
+            // Se a OS deixou de ser PREVENTIVA (ex.: alterada para CORRETIVA), limpa modelo e checklist preventivo
+            if (previousType == FleetWorkOrder.MaintenanceType.PREVENTIVA) {
+                entity.setPreventiveModel(null);
+                entity.getChecklistItems().clear();
+            } else if (dto.getChecklistItems() != null) {
+                updateChecklistItems(entity, dto.getChecklistItems());
+            }
+        } else {
+            if (dto.getChecklistItems() != null && !dto.getChecklistItems().isEmpty()) {
+                updateChecklistItems(entity, dto.getChecklistItems());
+            } else if (entity.getChecklistItems().isEmpty()) {
+                // Se a OS foi alterada para PREVENTIVA (ex.: de CORRETIVA -> PREVENTIVA), carrega o checklist mestre automaticamente
+                String activeModel = entity.getPreventiveModel() != null ? entity.getPreventiveModel() : "MODELO_1";
+                String vType = entity.getVehicle() != null && entity.getVehicle().getVehicleType() != null
+                        ? entity.getVehicle().getVehicleType().name() : null;
+                String vModel = entity.getVehicle() != null ? entity.getVehicle().getModel() : null;
+                List<com.z7design.fleet_manager.dto.ChecklistItemDTO> masterDtos = getChecklistMasterItems(vType, vModel, activeModel);
+                for (com.z7design.fleet_manager.dto.ChecklistItemDTO mDto : masterDtos) {
+                    com.z7design.fleet_manager.model.ChecklistItem master = checklistItemRepository.findById(mDto.getId()).orElse(null);
+                    if (master == null) continue;
+                    com.z7design.fleet_manager.model.FleetWorkOrderChecklist item = com.z7design.fleet_manager.model.FleetWorkOrderChecklist.builder()
+                            .workOrder(entity)
+                            .checklistItem(master)
+                            .situacao(com.z7design.fleet_manager.model.FleetWorkOrderChecklist.ChecklistStatus.OK)
+                            .build();
+                    entity.getChecklistItems().add(item);
+                }
+            }
         }
 
         // Se o status fornecido for COMPLETED, executa validação RN07

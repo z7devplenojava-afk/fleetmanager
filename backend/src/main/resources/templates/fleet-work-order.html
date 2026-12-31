@@ -759,7 +759,7 @@
   </div>
 
   <!-- Seção Checklist (Preventiva) - Coluna Única com 3 Colunas (Descrição | OK | Observações) -->
-  <div class="secao secao-checklist" th:if="${not #lists.isEmpty(checklistItems)}">
+  <div class="secao secao-checklist" th:if="${(maintenanceType == 'PREVENTIVA' or blankChecklist == true) and not #lists.isEmpty(checklistItems)}">
     <div class="secao-titulo" th:classappend="${maintenanceType == 'PREVENTIVA' ? 'preventiva' : ''}">Checklist de
       Inspeção Preventiva</div>
 
@@ -821,7 +821,7 @@
   </div>
 
   <!-- Manutenção Realizada (para OS sem checklist, ex.: Corretiva) -->
-  <div class="secao" th:if="${#lists.isEmpty(checklistItems)}">
+  <div class="secao" th:if="${(maintenanceType != 'PREVENTIVA' and blankChecklist != true) or #lists.isEmpty(checklistItems)}">
     <table class="reparos-table">
       <thead>
         <tr>

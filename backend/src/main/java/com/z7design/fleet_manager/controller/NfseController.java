@@ -9,8 +9,10 @@ import com.z7design.fleet_manager.dto.fiscal.FiscalEmissionDtos.NfsePreviewRespo
 import com.z7design.fleet_manager.dto.fiscal.FiscalEmissionDtos.NfseResponse;
 import com.z7design.fleet_manager.dto.fiscal.NfseEventDtos.NfseCancelRequest;
 import com.z7design.fleet_manager.dto.fiscal.NfseEventDtos.NfseEventResponse;
+import com.z7design.fleet_manager.model.NfseMunicipalityRule;
 import com.z7design.fleet_manager.service.FiscalCertificateService;
 import com.z7design.fleet_manager.service.NfseEmissionService;
+import com.z7design.fleet_manager.service.NfseMunicipalityRouterService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -38,6 +40,7 @@ public class NfseController {
 
     private final NfseEmissionService nfseService;
     private final FiscalCertificateService certificateService;
+    private final NfseMunicipalityRouterService municipalityRouterService;
 
     // ===================== NFS-e =====================
 
@@ -104,6 +107,37 @@ public class NfseController {
     public ResponseEntity<byte[]> pdf(@PathVariable("id") UUID id) {
         GeneratedFiscalFile file = nfseService.pdf(id);
         return download(file, MediaType.APPLICATION_PDF);
+    }
+
+    // ===================== Roteador Municipal NFS-e (ADN / Prefeituras) =====================
+
+    @GetMapping("/nfse/municipios")
+    @PreAuthorize(FINANCE_ROLES)
+    public ResponseEntity<List<NfseMunicipalityRule>> listMunicipalities(
+            @RequestParam(value = "q", required = false) String search) {
+        return ResponseEntity.ok(municipalityRouterService.listCatalog(search));
+    }
+
+    @GetMapping("/nfse/municipios/{ibge}")
+    @PreAuthorize(FINANCE_ROLES)
+    public ResponseEntity<NfseMunicipalityRule> resolveMunicipality(@PathVariable("ibge") String ibge) {
+        return ResponseEntity.ok(municipalityRouterService.resolveByIbge(ibge));
+    }
+
+    @PutMapping("/nfse/municipios/{ibge}")
+    @PreAuthorize(FINANCE_ROLES)
+    public ResponseEntity<NfseMunicipalityRule> saveMunicipalityRule(
+            @PathVariable("ibge") String ibge,
+            @RequestBody NfseMunicipalityRule rule) {
+        return ResponseEntity.ok(municipalityRouterService.upsertRule(ibge, rule));
+    }
+
+    @PostMapping("/nfse/municipios/{ibge}/sync-adn")
+    @PreAuthorize(FINANCE_ROLES)
+    public ResponseEntity<java.util.Map<String, Object>> syncMunicipalityAdn(
+            @PathVariable("ibge") String ibge,
+            @RequestParam(value = "environment", defaultValue = "2") String environment) {
+        return ResponseEntity.ok(municipalityRouterService.syncFromAdn(ibge, environment));
     }
 
     // ===================== Certificado digital A1 =====================

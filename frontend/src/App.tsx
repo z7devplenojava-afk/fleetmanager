@@ -147,6 +147,7 @@ const FiscalDashboard = lazy(() => import('@/pages/fiscal/FiscalDashboard'));
 const NfseEmissionPage = lazy(() => import('@/pages/fiscal/NfseEmissionPage'));
 const NfeEmissionPage = lazy(() => import('@/pages/fiscal/NfeEmissionPage'));
 const CteEmissionPage = lazy(() => import('@/pages/fiscal/CteEmissionPage'));
+const TaxApportionmentPage = lazy(() => import('@/pages/fiscal/TaxApportionmentPage'));
 const Documentos = lazy(() => import('@/pages/Documentos'));
 const DocumentosUnificados = lazy(() => import('@/pages/DocumentosUnificados'));
 const EPIs = lazy(() => import('@/pages/EPIs'));
@@ -1205,6 +1206,20 @@ function App() {
                         <ProtectedRoute requiredPermissions={['FINANCIAL_READ']}>
                           <Suspense fallback={<LoadingSpinner />}>
                             <CteEmissionPage />
+                          </Suspense>
+                        </ProtectedRoute>
+                      } />
+                      <Route path="/fiscal/impostos" element={
+                        <ProtectedRoute requiredPermissions={['FINANCIAL_READ']}>
+                          <Suspense fallback={<LoadingSpinner />}>
+                            <TaxApportionmentPage />
+                          </Suspense>
+                        </ProtectedRoute>
+                      } />
+                      <Route path="/fiscal/apuracao" element={
+                        <ProtectedRoute requiredPermissions={['FINANCIAL_READ']}>
+                          <Suspense fallback={<LoadingSpinner />}>
+                            <TaxApportionmentPage />
                           </Suspense>
                         </ProtectedRoute>
                       } />

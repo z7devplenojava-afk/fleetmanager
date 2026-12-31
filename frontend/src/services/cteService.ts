@@ -66,6 +66,46 @@ export interface CteCancelRequest {
     motivo: string;
 }
 
+export interface CteLocalPreviewRequest extends CteEmissionRequest {
+    model?: '57' | '67';
+    includeIbscbs?: boolean;
+    ibscbsCst?: string;
+    ibscbsCClassTrib?: string;
+    ibsUfRate?: number;
+    ibsMunRate?: number;
+    cbsRate?: number;
+}
+
+export interface CteLocalPreviewResponse {
+    model: string;
+    modelLabel: string;
+    accessKey: string;
+    schemaValid: boolean;
+    validationMessages: string[];
+    xml: string;
+    sefazEndpoint: {
+        uf: string;
+        model: string;
+        environment: string;
+        environmentLabel: string;
+        authorizer: string;
+        recepcaoUrl: string;
+        consultaUrl: string;
+        eventoUrl: string;
+    };
+    taxSimulation: {
+        engine: string;
+        usedOfficialRfbApi: boolean;
+        baseValue: number;
+        icmsAmount: number;
+        ibsUfAmount: number;
+        ibsMunAmount: number;
+        cbsAmount: number;
+        totalCombinedTaxes: number;
+        note: string;
+    };
+}
+
 class CteService {
     async list(): Promise<CteResponse[]> {
         const response = await api.get('/api/fiscal/cte');
@@ -79,6 +119,16 @@ class CteService {
 
     async emit(request: CteEmissionRequest): Promise<CteResponse> {
         const response = await api.post('/api/fiscal/cte', request);
+        return response.data;
+    }
+
+    async previewLocal(request: CteLocalPreviewRequest): Promise<CteLocalPreviewResponse> {
+        const response = await api.post('/api/fiscal/cte/preview-local', request);
+        return response.data;
+    }
+
+    async previewPdf(request: CteLocalPreviewRequest): Promise<Blob> {
+        const response = await api.post('/api/fiscal/cte/preview-pdf', request, { responseType: 'blob' });
         return response.data;
     }
 
